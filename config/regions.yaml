@@ -1,0 +1,25 @@
+# bbox IRIS
+# codes régions
+# projections
+
+regions:
+  grand_est:
+    code_insee: "44"
+    bbox: [47.4, 5.9, 49.7, 8.2]   # [lat_min, lon_min, lat_max, lon_max]
+    zone_vacances: "B"
+    villes_pilotes:
+      - nom: "Strasbourg"
+        code_insee_com: "67482"
+      - nom: "Metz"
+        code_insee_com: "57463"
+
+  auvergne_rhone_alpes:
+    code_insee: "84"
+    bbox: [44.1, 2.1, 46.8, 7.2]
+    zone_vacances: "A"
+    villes_pilotes:
+      - nom: "Lyon"
+        code_insee_com: "69123"
+
+projection: "EPSG:2154"   # Lambert 93, standard France
+echelon: "IRIS"

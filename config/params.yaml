@@ -1,0 +1,35 @@
+
+# hyperparamètes
+
+# seuils
+
+
+data:
+  include_svi: true
+  svi_step_meters: 50        # 1 image tous les 50m de voirie
+  annee_sirene: 2024
+
+features:
+  temporal:
+    heures: [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+  svi:
+    classes_segmentation: ["building", "vegetation", "sky", "road", "person"]
+
+models:
+  active: ["random_forest", "xgboost"]   # choix des algos à lancer
+  random_forest:
+    n_estimators: 200
+    max_depth: 10
+    random_state: 42
+  xgboost:
+    n_estimators: 300
+    learning_rate: 0.05
+    max_depth: 6
+
+split:
+  test_size: 0.15
+  val_size: 0.15
+  random_state: 42
+
+output:
+  predictions_csv: "etape6_prediction/predictions_iris_horaires.csv"
