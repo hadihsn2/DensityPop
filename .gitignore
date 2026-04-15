@@ -1,0 +1,52 @@
+# Data files
+data/
+results
+.vs/
+*.csv
+*.xlsx
+*.xls
+*.dbf
+*.shp
+*.shx
+*.prj
+*.geojson
+*.feather
+*.parquet
+*.h5
+*.mat
+*.gpkg
+
+# Temporary files
+*.tmp
+*.log
+*.aux
+*.out
+
+# Jupyter Notebook checkpoints
+.ipynb_checkpoints/
+
+# Python cache files
+__pycache__/
+*.py[cod]
+
+# R project files
+.Rhistory
+.RData
+.Rproj.user/
+
+# Ignore virtual environment directories
+venv/
+env/
+ENV/
+.venv/
+
+# Ignore common system files
+*.DS_Store
+*.swp
+*.bak
+
+# Configuration files # except yaml
+*.env
+*.ini
+
+
