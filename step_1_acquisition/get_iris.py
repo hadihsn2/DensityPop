@@ -25,7 +25,7 @@ def download_iris(url: str, output_path : Path) -> None :
             raise ConnectionError(f"HTTP {response.status_code} for {url}")
         
         destination.write_bytes(response.content)
-        print(f"IRIS Saved to {destination} ({len(response.content) / 1e6:.1f} MB)")
+        print(f"IRIS saved to {destination} ({len(response.content) / 1e6:.1f} MB)")
 
     except ConnectionError as e:
         print(f"Connection Failed : {e}")
