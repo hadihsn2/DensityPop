@@ -2,4 +2,7 @@ pandas
 geopandas
 scikit-learn
 pyyaml
+py7zr
+openpyxl
+folium>=0.12
 ...

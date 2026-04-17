@@ -10,11 +10,12 @@ from pathlib import Path
 
 SCRIPTS : list[Path] = [
     Path("step_2_preprocessing/clean_iris.py"),
+    Path("step_2_preprocessing/features_iris.py"),
     Path("step_2_preprocessing/clean_topo.py"),
     Path("step_2_preprocessing/clean_sirene.py"),
     Path("step_2_preprocessing/clean_bpe.py"),
-    Path("step_2_preprocessing/clean_orange.py"),
     Path("step_2_preprocessing/clean_osm.py"),
+    Path("step_2_preprocessing/clean_orange.py")
 ]
 
 def run_script(script : Path) -> None :

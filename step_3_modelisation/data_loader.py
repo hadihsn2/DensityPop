@@ -13,7 +13,7 @@ from pathlib import Path
 
 
 INPUTS_PATHS : list[Path] = [
-    Path("data/cleaned/bd_topo/bd_topo_cleaned.gpkg"),
+    Path("data/cleaned/topo/topo_cleaned.gpkg"),
     Path("data/cleaned/iris/iris_cleaned.gpkg"),
     Path("data/cleaned/orange/orange_cleaned.gpkg")
     ]
