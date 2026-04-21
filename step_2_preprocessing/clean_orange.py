@@ -164,6 +164,14 @@ def pop_distribution(iris: gpd.GeoDataFrame,
     print(f"IRIS filled with 0 : {n_filled}/{len(iris_with_pop)}")
     print(f"Final dataset : {len(iris_with_pop)} rows, {iris_with_pop.shape[1]} columns")
 
+    # Renaming heure -> hour
+    iris_with_pop = iris_with_pop.rename(columns={"heure":"hour"})
+    
+    # I remove unuseful columns
+    iris_with_pop = iris_with_pop[["code_iris",
+                                   "hour",
+                                   "density",
+                                   "geometry"]]
     return iris_with_pop
 
 def export_orange(output_path : Path) -> None:

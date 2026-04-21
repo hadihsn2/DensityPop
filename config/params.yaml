@@ -6,7 +6,7 @@
 
 data:
   include_svi: true
-  svi_step_meters: 50        # 1 image tous les 50m de voirie
+  svi_step_meters: 50        
   annee_sirene: 2024
 
 features:
@@ -16,7 +16,7 @@ features:
     classes_segmentation: ["building", "vegetation", "sky", "road", "person"]
 
 models:
-  active: ["random_forest", "xgboost"]   # choix des algos à lancer
+  active: ["random_forest", "xgboost"] 
   random_forest:
     n_estimators: 200
     max_depth: 10
@@ -30,6 +30,3 @@ split:
   test_size: 0.15
   val_size: 0.15
   random_state: 42
-
-output:
-  predictions_csv: "etape6_prediction/predictions_iris_horaires.csv"

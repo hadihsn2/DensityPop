@@ -15,18 +15,29 @@ from pathlib import Path
 INPUTS_PATHS : list[Path] = [
     Path("data/cleaned/topo/topo_cleaned.gpkg"),
     Path("data/cleaned/iris/iris_cleaned.gpkg"),
-    Path("data/cleaned/orange/orange_cleaned.gpkg")
+    Path("data/cleaned/orange/orange_cleaned.gpkg"),
+    Path("data/cleaned/bpe/bpe_cleaned.gpkg")
     ]
 
-TARGET = "volume"
+TARGET = "density"
 
 FEATURES = [
-    "NB_ETAGES",
-    "NB_LOGTS",
-    "HAUTEUR",
-    "geometry",
-    "code_iris"
+    "code_iris",
+    "nb_schools", 
+    "nb_shops", 
+    "nb_health", 
+    "equip_score",
+    "total_footprint_area",
+    "total_building_area",
+    "mean_height",
+    "mean_nb_floors",
+    "residential_ratio",
+    "activity_ratio",
+    "built_density",
+    "area_iris_m2",
+    "compactness"
 ]
+CRS = 2154
 
 RANDOM_STATE = 42
 TEST_SIZE = .3
@@ -37,19 +48,16 @@ def load_data(path : Path) -> gpd.GeoDataFrame :
     if not path.exists():
         raise FileNotFoundError(f"Wanted data does not exist at {path}")
     print(f"Loading {path.name}\n")
-    if path.parent.name == "bd_topo":
-        return gpd.read_file(path, layer="bd_topo_cleaned")
-    else :
-        return gpd.read_file(path)
-
+    return gpd.read_file(path)
+"""
 def spatial_join_and_tag(
         iris: gpd.GeoDataFrame,
         gdf: gpd.GeoDataFrame,
         name: str) -> pd.DataFrame:
-    """
+    """"""
     1. Intersection using geometries : add code_iris to each feature
     2. Groupby code_iris : mean of numeric features
-    """
+    """"""
 
 
     EXCLUDE = {"ID", "NATURE", "code_iris" "geometry", "heure"}
@@ -78,27 +86,32 @@ def spatial_join_and_tag(
     )
     print(f"[{name}] after groupby : {len(agg)} rows")
     return agg
-
+"""
 
 def merge_data_with_iris(
         gdfs: list[gpd.GeoDataFrame],
         iris: gpd.GeoDataFrame,
         names: list[str]) -> gpd.GeoDataFrame:
     """Merge all aggregated datasets onto IRIS"""
-
+    """
     iris_base = iris.to_crs(2154)[["code_iris", "geometry"]].copy()
     result = iris_base.copy()
+    """
+    iris_features = iris.to_crs(CRS).copy()
 
     for gdf, name in zip(gdfs, names):
-        gdf = gdf.to_crs(2154)
+        gdf = gdf.to_crs(CRS)
+        """
         if name=="orange":
             gdf = gdf.rename(columns={"code_iris":"code_iris_orange"}).copy()
         agg = spatial_join_and_tag(iris_base, gdf, name)
-        result = result.merge(agg, on="code_iris", how="left")
-        print(f"[{name}] final columns : {result.columns.tolist()}\n")
+        """
+        df = gdf.drop(columns=["geometry"])
+        iris_features = iris_features.join(df,on="code_iris", how="left")
+        print(f"[{name}] final columns : {iris_features.columns.tolist()}\n")
 
-    print(f"Final dataset : {len(result)} IRIS, {result.columns} columns")
-    return gpd.GeoDataFrame(result)#.drop(columns="geometry"))
+    print(f"Final dataset : {len(iris_features)} IRIS, {iris_features.columns.tolist()} columns")
+    return gpd.GeoDataFrame(iris_features)#.drop(columns="geometry"))
 
 def train_val_test_split(
         df : gpd.GeoDataFrame) -> tuple[
@@ -123,7 +136,6 @@ def train_val_test_split(
     # 70 / 30 split
     X_train, X_test, y_train, y_test = train_test_split(
         X, y, test_size=TEST_SIZE, random_state=RANDOM_STATE, shuffle=True)
-
 
     print(f"Train: {len(X_train)}| test: {len(X_test)}")
     return X_train, X_test, y_train, y_test

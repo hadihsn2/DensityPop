@@ -13,7 +13,7 @@ Creating features useful to density prediction :
 import geopandas as gpd
 from pathlib import Path
 
-DEPARTEMENTS = list(range(1,96))
+DEPARTEMENTS = list(range(67,68))
 TOPO_INOUT_PATH : Path = Path("data/cleaned/topo")
 IRIS_INPUT_PATH : Path = Path("data/cleaned/iris/iris_cleaned.gpkg")
 CRS = 2154
@@ -21,7 +21,7 @@ CRS = 2154
 
 def load_topo(dep : int) -> gpd.GeoDataFrame :
     """Load the cleaned BD_TOPO dataset"""
-    dep_str = str(dep).zfill(3)
+    dep_str = str(dep).zfill(2)
     path = TOPO_INOUT_PATH / f"topo_cleaned_{dep_str}.gpkg"
     if not path.exists():
         raise FileNotFoundError(f"Bd_TOPO does not exist at {path}")
@@ -56,11 +56,11 @@ def create_features(topo : gpd.GeoDataFrame,
     ).drop(columns=["index_right"], errors="ignore")
 
     # An existing building has at least one floor
-    sjoin["NB_ETAGES"] = sjoin["NB_ETAGES"].fillna(1)
+    sjoin["nombre_d_etages"] = sjoin["nombre_d_etages"].fillna(1)
 
     # Create useful feature
     sjoin["one_floor_area"] = sjoin.geometry.area
-    sjoin["building_area"] = sjoin["NB_ETAGES"] * sjoin["one_floor_area"]
+    sjoin["building_area"] = sjoin["nombre_d_etages"] * sjoin["one_floor_area"]
 
     # Groupby code_iris
     aggregation = (
@@ -69,20 +69,20 @@ def create_features(topo : gpd.GeoDataFrame,
         .agg({
             "one_floor_area": "sum",
             "building_area": "sum",
-            "HAUTEUR": "mean",
-            "NB_ETAGES": "mean"
+            "hauteur": "mean",
+            "nombre_d_etages": "mean"
         })
         .rename(columns={
             "one_floor_area": "total_footprint_area",
             "building_area": "total_building_area",
-            "HAUTEUR": "mean_height",
-            "NB_ETAGES": "mean_nb_etages"
+            "hauteur": "mean_height",
+            "nombre_d_etages": "mean_nb_floors"
         })
         .reset_index()
     )
 
     # Count of TOPO type of building
-    nature_counts = sjoin.groupby(["code_iris","NATURE"]).size().unstack(fill_value=0)
+    nature_counts = sjoin.groupby(["code_iris","nature"]).size().unstack(fill_value=0)
     total = nature_counts.sum(axis=1).replace(0,1)
     nature_counts["residential_ratio"] = (
         nature_counts.get("Indifférenciée", 0) / total)
@@ -101,12 +101,22 @@ def create_features(topo : gpd.GeoDataFrame,
         iris_features["area_iris_m2"]
         )
 
+    # keep useful columns
+    iris_features = iris_features[["code_iris", 
+                                  "total_footprint_area",
+                                  "total_building_area",
+                                  "mean_height",
+                                  "mean_nb_floors",
+                                  "residential_ratio",
+                                  "activity_ratio",
+                                  "built_density",
+                                  "geometry"]]
     return iris_features
 
 def export_new_topo(dep: int, gdf : gpd.GeoDataFrame)-> None:
     """Export TOPO with features"""
     output_path = TOPO_INOUT_PATH
-    dep_str = str(dep).zfill(3)
+    dep_str = str(dep).zfill(2)
     path : Path = output_path / f"topo_cleaned_{dep_str}.gpkg"
     path.parent.mkdir(parents=True, exist_ok=True)
     gdf.to_file(path, driver="GPKG")
