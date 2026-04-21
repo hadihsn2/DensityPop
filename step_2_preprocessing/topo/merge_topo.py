@@ -23,20 +23,15 @@ def load_topo(dep : int) -> gpd.GeoDataFrame :
     return gpd.read_file(path)
 
 def merge_all() -> gpd.GeoDataFrame :
-    merged = None
+    gdfs = []
+
     for dep in DEPARTEMENTS:
         gdf = load_topo(dep)
-        if gdf is None:
-            continue
-        if merged is None:
-            merged = gdf
-        else:
-            merged = gpd.GeoDataFrame(
-                pd.concat([merged, gdf], ignore_index=True),
-                crs=merged.crs
-            )
-    if merged is None:
-        raise TypeError("No files found to merge")
+        if gdf is not None:
+            gdf["departement"] = dep
+            gdfs.append(gdf)
+    merged = gpd.GeoDataFrame(pd.concat(gdfs, ignore_index=True), crs=gdfs[0].crs)
+    
     return merged
 
 def export(gdf: gpd.GeoDataFrame) -> None:

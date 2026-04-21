@@ -10,7 +10,6 @@ Creating features useful to density prediction :
 - built_density        = sum(one_floor_area) / area_iris_m2  : ration of occupied 
 """
 
-import pandas as pd
 import geopandas as gpd
 from pathlib import Path
 
@@ -42,13 +41,19 @@ def create_features(topo : gpd.GeoDataFrame,
     1. Intersection using geometries : add code_iris to each feature
     2. Groupby code_iris : mean of numeric features
     """
+
+    topo["geometry"] = topo.geometry.centroid
+
+    topo = topo.to_crs(CRS)
+    iris = iris.to_crs(CRS)
+
     # Spatial join : add code_iris to each TOPO feature
     sjoin : gpd.GeoDataFrame = gpd.sjoin(
         left_df=topo,
         right_df=iris[["code_iris", "geometry"]],
         how="left",
-        predicate="centroid"
-    ).drop(columns=["right_index"], errors="ignore")
+        predicate="within"
+    ).drop(columns=["index_right"], errors="ignore")
 
     # An existing building has at least one floor
     sjoin["NB_ETAGES"] = sjoin["NB_ETAGES"].fillna(1)
@@ -63,7 +68,7 @@ def create_features(topo : gpd.GeoDataFrame,
         .groupby(by="code_iris")
         .agg({
             "one_floor_area": "sum",
-            "total_building_area": "sum",
+            "building_area": "sum",
             "HAUTEUR": "mean",
             "NB_ETAGES": "mean"
         })
@@ -88,6 +93,7 @@ def create_features(topo : gpd.GeoDataFrame,
     # Merging new features with iris
     iris_features = iris.merge(aggregation, how="left", on="code_iris")
     iris_features = iris_features.merge(nature_counts, how="left", on="code_iris")
+    iris_features = iris_features.fillna(0)
 
     # Finally, computing the density of the built
     iris_features["built_density"] = (

@@ -8,7 +8,7 @@ import pandas as pd
 import geopandas as gpd
 from pathlib import Path
 
-PERIODS : list[int] = list(range(9,16)) # 9=10h et 15=16h
+PERIODS : list[int] = list(range(9,16)) # 9=10h and 15=16h
 ORANGE_PATH = Path("data/raw/orange/BD_OrangeFluxVision_mars2025/BD_OrangeFluxVision_mars2025/Dataset Population_10157184")
 
 DICT_PATH = Path("data/raw/orange/BD_OrangeFluxVision_mars2025/BD_OrangeFluxVision_mars2025/Documentation_17478694/Dico_Iris2021_Lev1_2_3_original_retreat_jb.xlsx")
@@ -99,7 +99,7 @@ def translate_orange_ids(orange_id: str,
     elif len_orange_id == 8 : 
         orange_id = f"0{orange_id}"
         return [orange_id]
-    elif len_orange_id == 9 :
+    elif len_orange_id == 9 and orange_id.isnumeric():
         return [orange_id]
     else :
         return []

@@ -54,7 +54,7 @@ def clean_topo(gdf : gpd.GeoDataFrame)-> gpd.GeoDataFrame:
         print(f"Dropped {dropped} rows with missing geometry")
 
     #Correcting geometries
-    invalid = gdf_clean.geometry.is_valid
+    invalid = ~gdf_clean.geometry.is_valid
     n_invalid = invalid.sum()
     if n_invalid > 0:
         print(f"Fixing {n_invalid} invalid geometries")
