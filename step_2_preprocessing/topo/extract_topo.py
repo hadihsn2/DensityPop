@@ -29,14 +29,13 @@ def extract_remove_7z(dep : int) -> None :
     with py7zr.SevenZipFile(archive_path, mode="r") as archive:
         archive.extractall(extract_to)
 
-    """
     if extract_to.exists() and any(extract_to.iterdir()):
         print(f"{dep_str} extraction finished")
         os.remove(archive_path)
     
     else :
         return 
-    """
+    
 
 if __name__=="__main__":
     for dep in DEPARTEMENTS:

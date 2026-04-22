@@ -35,7 +35,9 @@ FEATURES = [
     "activity_ratio",
     "built_density",
     "area_iris_m2",
-    "compactness"
+    "compactness",
+    "hour",
+    "density"
 ]
 CRS = 2154
 

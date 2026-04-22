@@ -100,8 +100,8 @@ def export_predictions(
 
     y_pred = model.predict(x_test)
     df_out = x_test.copy()
-    df_out["pop_predicted"] = y_pred
-    df_out["real_pop"] = y_test
+    df_out["predicted_density"] = y_pred
+    df_out["real_density"] = y_test
 
     dest = output_path / "xgb_predictions.csv"
 

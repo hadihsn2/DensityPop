@@ -61,7 +61,12 @@ def load_sirene() -> gpd.GeoDataFrame:
     if not path.exists():
         raise FileNotFoundError(f"SIRENE(SIRET) not found at {path}")
     
-    df : pd.DataFrame = pd.read_csv(path)
+    df : pd.DataFrame = pd.read_csv(path, usecols=["activitePrincipaleEtablissement",
+                                                   "siret",
+                                                   "trancheEffectifsEtablissement",
+                                                   "coordonneeLambertAbscisseEtablissement",
+                                                   "coordonneeLambertOrdonneeEtablissement",
+                                                   "etatAdministratifEtablissement"])
 
     # Removing null coordinates
     df = df.dropna(subset=[
