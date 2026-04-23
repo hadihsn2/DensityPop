@@ -11,9 +11,9 @@
 
 
 module load python
-
+module load gdal
 source ~/myenv/bin/activate
 
-cd ~/Bureau/live/densityPop
+cd ~/densityPop
 
 python step_2_preprocessing/run_preprocessing.py

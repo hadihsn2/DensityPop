@@ -5,4 +5,5 @@ pyyaml
 py7zr
 openpyxl
 folium>=0.12
+shapely
 ...

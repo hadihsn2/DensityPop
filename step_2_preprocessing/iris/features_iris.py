@@ -2,11 +2,9 @@
 features_iris.py
 
 Features created :
-- Area
-- Compactness 
+- admin_area_m2 : the area of the administratif zone
 """
 
-import numpy as np
 import geopandas as gpd
 from pathlib import Path
 
@@ -27,13 +25,8 @@ def create_features(gdf : gpd.GeoDataFrame) -> gpd.GeoDataFrame :
 
     gdf_features = gdf.copy().to_crs(CRS)
 
-    # Area in m2
-    gdf_features["area_iris_m2"] = gdf_features.geometry.area
+    gdf_features["admin_area_m2"] = gdf_features.geometry.area
 
-    # Compactness
-    gdf_features["compactness"] = (
-        4 * np.pi * gdf_features["area_iris_m2"] /
-        (gdf_features.geometry.length ** 2))
 
     return gdf_features
 

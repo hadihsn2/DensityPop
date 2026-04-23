@@ -53,7 +53,7 @@ def unzip() -> None:
         file.extractall(output_path)
 
 
-def load_sirene() -> gpd.GeoDataFrame:
+def load_sirene() -> pd.DataFrame:
     """Loads SIRENE (SIRET) DataFrame"""
 
     path = Path(str(INOUT_PATH) + ".csv") 
@@ -61,45 +61,41 @@ def load_sirene() -> gpd.GeoDataFrame:
     if not path.exists():
         raise FileNotFoundError(f"SIRENE(SIRET) not found at {path}")
     
-    df : pd.DataFrame = pd.read_csv(path, usecols=["activitePrincipaleEtablissement",
-                                                   "siret",
-                                                   "trancheEffectifsEtablissement",
-                                                   "coordonneeLambertAbscisseEtablissement",
-                                                   "coordonneeLambertOrdonneeEtablissement",
-                                                   "etatAdministratifEtablissement"])
+    df : pd.DataFrame = pd.read_csv(path, usecols=COLUMNS_OF_INTEREST,
+                                                   dtype=str,
+                                                   low_memory=False)
+    df = df[df["etatAdministratifEtablissement"] == "A"]
+
+    df["coordonneeLambertAbscisseEtablissement"] = pd.to_numeric(df["coordonneeLambertAbscisseEtablissement"], errors="coerce")
+    df["coordonneeLambertOrdonneeEtablissement"] = pd.to_numeric(df["coordonneeLambertOrdonneeEtablissement"], errors="coerce")
 
     # Removing null coordinates
     df = df.dropna(subset=[
         "coordonneeLambertAbscisseEtablissement",
         "coordonneeLambertOrdonneeEtablissement"
     ])
+    return df
+    
+def clean_sirene(df : pd.DataFrame) -> gpd.GeoDataFrame :
+    """Cleans SIRENE(SIRET)"""
+    # Reprojection
+    df["estimated_workers"] = (
+        df["trancheEffectifsEtablissement"]
+        .map(WORKERS_MAP)
+        .fillna(0)
+        .astype(float)
+    )
 
-    gdf= gpd.GeoDataFrame(df, 
-                          geometry=gpd.points_from_xy(
-                              df.coordonneeLambertAbscisseEtablissement, 
-                              df.coordonneeLambertOrdonneeEtablissement), 
-                          crs=CRS
-                          )
-    gdf = gdf.set_crs(CRS, allow_override=True)
+    gdf = gpd.GeoDataFrame(
+        df,
+        geometry=gpd.points_from_xy(
+            df["coordonneeLambertAbscisseEtablissement"],
+            df["coordonneeLambertOrdonneeEtablissement"]
+        ),
+        crs=CRS
+    )
 
     return gdf
-    
-def clean_sirene(gdf : gpd.GeoDataFrame) -> gpd.GeoDataFrame :
-    """Cleans SIRENE(SIRET)"""
-    cols = [c for c in COLUMNS_OF_INTEREST if c in gdf.columns]
-    missing = set(COLUMNS_OF_INTEREST) - set(cols)
-    if missing :
-        print(f"Warning : columns not found and skipped {missing}") 
-    
-    # Reprojection
-    gdf_clean : gpd.GeoDataFrame = gdf[cols].copy().to_crs(CRS) 
-
-    # Only still active companies
-    gdf_clean = gdf_clean[gdf_clean["etatAdministratifEtablissement"] == "A"]
-
-    gdf_clean["estimated_workers"] = gdf_clean["trancheEffectifsEtablissement"].map(WORKERS_MAP).fillna(0)
-
-    return gdf_clean
 
 def export_sirene(gdf : gpd.GeoDataFrame) -> None:
     """Exports cleaned SIRENE"""

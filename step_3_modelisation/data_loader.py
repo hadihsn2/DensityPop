@@ -34,8 +34,8 @@ FEATURES = [
     "residential_ratio",
     "activity_ratio",
     "built_density",
-    "area_iris_m2",
-    "compactness",
+    "admin_area_m2",
+    "pop_stock",
     "hour",
     "density"
 ]

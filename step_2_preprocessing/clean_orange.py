@@ -6,16 +6,15 @@ Preprocessing of Orange Flux Vision data as truth data
 
 import pandas as pd
 import geopandas as gpd
+import shapely
 from pathlib import Path
 
 PERIODS : list[int] = list(range(9,16)) # 9=10h and 15=16h
 ORANGE_PATH = Path("data/raw/orange/BD_OrangeFluxVision_mars2025/BD_OrangeFluxVision_mars2025/Dataset Population_10157184")
-
 DICT_PATH = Path("data/raw/orange/BD_OrangeFluxVision_mars2025/BD_OrangeFluxVision_mars2025/Documentation_17478694/Dico_Iris2021_Lev1_2_3_original_retreat_jb.xlsx")
-
 IRIS_PATH = Path("data/cleaned/iris/iris_cleaned.gpkg") # already preprocessed
-
 OUTPUT_PATH = Path("data/cleaned/orange/orange_cleaned.gpkg")
+CRS=2154
 
 def list_orange_paths() -> list[Path] :
     """Returns the list of orange paths"""
@@ -120,74 +119,108 @@ def pop_distribution(iris: gpd.GeoDataFrame,
                      orange_df: pd.DataFrame,
                      translation_sheet: pd.DataFrame) -> gpd.GeoDataFrame:
     """
-    - Assigns population DENSITY(pers/iris_area) to each IRIS from Orange data
-    - IRIS with no matching Orange data are filled with 0
+    - For each Orange zone, extract the corresponding IRIS geometry (or union of geometries)
+    - Assigns population stock and density to each zone (real or pseudo-IRIS)
+    - Zones missing geometry are removed
+    - IRIS with no Orange data are filled with 0
     """
-    print("Averaging Orange dataset ...")
+
+    print("Averaging Orange dataset...")
     orange_avg = averaging_orange(orange_df)
 
-    orange_avg["iris_codes"] = (orange_avg["Zone"].
-                                apply(
+    # Translate Orange zone IDs to lists of IRIS codes
+    orange_avg["iris_codes"] = orange_avg["Zone"].apply(
         lambda zid: translate_orange_ids(zid, translation_sheet)
-    ))
-
-    # Here I compute the length of the iris combined group 
-    orange_avg["n_iris"] = orange_avg["iris_codes"].apply(len)
-
-    orange_avg = orange_avg.copy()
-    orange_avg.loc[orange_avg["n_iris"] >= 2, "Volume"] = (
-        orange_avg["Volume"] / orange_avg["n_iris"]
     )
-    
-    print("Rearranging IRIS codes in the dataset ...")
-    # I explode the sublists of iris to have unique iris
-    orange_exploded = (
-        orange_avg
-        .explode("iris_codes")
-        .rename(columns={"iris_codes": "code_iris", "Heure": "heure", "Volume": "volume"})
-        [["code_iris", "heure", "volume"]]
+
+    # Drop zones with no IRIS match
+    orange_avg = orange_avg[orange_avg["iris_codes"].apply(len) > 0].copy()
+
+    iris = iris.to_crs(CRS)
+    #iris["admin_area_m2"] = iris.geometry.area
+
+    print("Building zone geometries (union for grouped IRIS)...")
+    records = []
+
+    for _, row in orange_avg.iterrows():
+        iris_codes  = row["iris_codes"]
+        hour        = row["Heure"]
+        pop_stock   = row["Volume"]
+
+        # Select matching IRIS rows
+        matched = iris[iris["code_iris"].isin(iris_codes)]
+
+        if matched.empty:
+            continue
+
+        if len(matched) == 1:
+            # Single IRIS : use geometry as-is
+            geom      = matched.geometry.iloc[0]
+            area_m2   = matched["admin_area_m2"].iloc[0]
+            code      = matched["code_iris"].iloc[0]
+        else:
+            # Multiple IRIS : union geometries -> pseudo-IRIS
+            geom      = matched.geometry.union_all()   # shapely union of all geometries
+            area_m2   = matched["admin_area_m2"].sum()
+            # pseudo code : concatenation of sorted IRIS codes
+            code      = "_".join(sorted(matched["code_iris"].tolist()))
+
+        density = pop_stock / area_m2 if area_m2 > 0 else float("nan")
+
+        records.append({
+            "code_iris": code,
+            "hour":      hour,
+            "pop_stock": pop_stock,
+            "density":   density,
+            "geometry":  geom,
+        })
+
+    result = gpd.GeoDataFrame(records, crs=CRS)
+
+    # IRIS present in iris but absent from Orange -> add with 0
+    matched_codes = set(
+        code
+        for codes in orange_avg["iris_codes"]
+        for code in codes
     )
-    orange_exploded : pd.DataFrame = orange_exploded[orange_exploded["code_iris"] != ""]
-    orange_exploded["code_iris"]  = orange_exploded["code_iris"].astype(str)
+    missing_iris = iris[~iris["code_iris"].isin(matched_codes)][["code_iris", "geometry", "admin_area_m2"]].copy()
 
-    iris_with_pop = iris.merge(orange_exploded, how="left", on="code_iris")
+    if not missing_iris.empty:
+        # One row per missing IRIS per hour (volume = 0)
+        hours = orange_avg["Heure"].unique()
+        missing_records = []
+        for _, row in missing_iris.iterrows():
+            for hour in hours:
+                missing_records.append({
+                    "code_iris": row["code_iris"],
+                    "hour":      hour,
+                    "pop_stock": 0.0,
+                    "density":   0.0,
+                    "geometry":  row["geometry"],
+                })
+        missing_gdf = gpd.GeoDataFrame(missing_records, crs=CRS)
+        result = pd.concat([result, missing_gdf], ignore_index=True)
 
-    iris_with_pop["volume"] = iris_with_pop["volume"].fillna(0)
+    result = result[["code_iris", "hour", "density", "pop_stock", "geometry"]]
 
-    print("Computing the density of population per IRIS ...")
-    # Here I create a density variable : density = pop_area / area_iris
-    iris_with_pop = iris_with_pop.to_crs(2154)
-    iris_with_pop["area_m2"] = iris_with_pop.geometry.area
-    iris_with_pop["density"] = iris_with_pop["volume"] / iris_with_pop["area_m2"].replace(0, float("nan"))
+    print(f"IRIS/pseudo-IRIS filled with 0 : {(result['pop_stock'] == 0).sum()}/{len(result)}")
+    print(f"Final dataset : {len(result)} rows, {result.shape[1]} columns")
 
-    n_filled = (iris_with_pop["volume"] == 0).sum()
-    print(f"IRIS filled with 0 : {n_filled}/{len(iris_with_pop)}")
-    print(f"Final dataset : {len(iris_with_pop)} rows, {iris_with_pop.shape[1]} columns")
+    return gpd.GeoDataFrame(result, crs=CRS)
 
-    # Renaming heure -> hour
-    iris_with_pop = iris_with_pop.rename(columns={"heure":"hour"})
-    
-    # I remove unuseful columns
-    iris_with_pop = iris_with_pop[["code_iris",
-                                   "hour",
-                                   "density",
-                                   "geometry"]]
-    return iris_with_pop
-
-def export_orange(output_path : Path) -> None:
+def export_orange(gdf: gpd.GeoDataFrame, output_path : Path) -> None:
     """Exports processed Orange dataset"""
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    result.to_file(output_path, driver="GPKG")
+    gdf.to_file(output_path, driver="GPKG")
+    print(f"Exported to {output_path}")
 
 if __name__=="__main__":
-    iris        = load_iris()
-    orange      = merge_orange_datasets()
-    t_sheet     = load_dict()
+    iris    = load_iris()
+    orange  = merge_orange_datasets()
+    t_sheet = load_dict()
 
-    result      = pop_distribution(iris, orange, t_sheet)
-
-    export_orange(OUTPUT_PATH)
-    print(f"Exported to {OUTPUT_PATH}")
+    result  = pop_distribution(iris, orange, t_sheet)
+    export_orange(result, OUTPUT_PATH)
 
 
 

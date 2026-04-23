@@ -98,7 +98,7 @@ def create_features(topo : gpd.GeoDataFrame,
     # Finally, computing the density of the built
     iris_features["built_density"] = (
         iris_features["total_footprint_area"] /
-        iris_features["area_iris_m2"]
+        iris_features["admin_area_m2"]
         )
 
     # keep useful columns
