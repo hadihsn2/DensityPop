@@ -9,8 +9,8 @@ import sys
 from pathlib import Path
 
 SCRIPTS : list[Path] = [
-    Path("step_2_preprocessing/iris/clean_iris.py"),
-    Path("step_2_preprocessing/iris/features_iris.py"),
+    #Path("step_2_preprocessing/iris/clean_iris.py"),
+    #Path("step_2_preprocessing/iris/features_iris.py"),
     #Path("step_2_preprocessing/topo/extract_topo.py"),
     #Path("step_2_preprocessing/topo/clean_topo.py"),
     #Path("step_2_preprocessing/topo/features_topo.py"),
@@ -19,8 +19,10 @@ SCRIPTS : list[Path] = [
     #Path("step_2_preprocessing/sirene/features_sirene.py")
     #Path("step_2_preprocessing/bpe/clean_bpe.py"),
     #Path("step_2_preprocessing/bpe/features_bpe.py"),
-    #Path("step_2_preprocessing/clean_osm.py"),
-    Path("step_2_preprocessing/clean_orange.py")
+    #Path("step_2_preprocessing/osm/filter_osm.py"),
+    Path("step_2_preprocessing/osm/clean_osm.py"),
+    Path("step_2_preprocessing/osm/features_osm.py"),
+    #Path("step_2_preprocessing/clean_orange.py")
 ]
 
 def run_script(script : Path) -> None :

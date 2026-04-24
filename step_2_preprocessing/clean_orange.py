@@ -154,7 +154,7 @@ def pop_distribution(iris: gpd.GeoDataFrame,
             continue
 
         if len(matched) == 1:
-            # Single IRIS : use geometry as-is
+            # Single IRIS : use the same geometry
             geom      = matched.geometry.iloc[0]
             area_m2   = matched["admin_area_m2"].iloc[0]
             code      = matched["code_iris"].iloc[0]

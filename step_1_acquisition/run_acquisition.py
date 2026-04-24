@@ -9,11 +9,11 @@ import sys
 from pathlib import Path
 
 SCRIPTS : list[Path] = [
-    Path("step_1_acquisition/get_topo.py"),
-    Path("step_1_acquisition/get_iris.py"),
-    Path("step_1_acquisition/get_bpe.py"),
-    Path("step_1_acquisition/get_sirene.py"),
-    Path("step_1_acquisition/get_osm.py")
+    #Path("step_1_acquisition/get_topo.py"),
+    #Path("step_1_acquisition/get_iris.py"),
+    #Path("step_1_acquisition/get_bpe.py"),
+    #Path("step_1_acquisition/get_sirene.py"),
+    #Path("step_1_acquisition/get_osm.py")
     
     
 ]

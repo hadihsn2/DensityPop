@@ -3,7 +3,7 @@
 #SBATCH --job-name=sirene
 #SBATCH --cpus-per-task=1
 #SBATCH --nodes=1
-#SBATCH --time=00:30:00
+#SBATCH --time=02:30:00
 #SBATCH --output=logs/sirene_%j.out
 #SBATCH --error=logs/sirene_%j.err
 #--mail-type=END
