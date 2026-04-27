@@ -10,7 +10,7 @@ import requests
 
 DEPARTEMENTS : list[int] = list(range(1,96,1))
 BASE_URL = "https://data.cquest.org/ign/bdtopo/BDTOPO_3-5_2025-12-15"
-OUTPUT_PATH = Path("data/raw/bd_topo")
+OUTPUT_PATH = Path("data/raw/topo")
 
 def creating_url(number:int) -> str :
     """Creates a string path for bd_topo dowloading files"""

@@ -43,6 +43,7 @@ def load_gdf(iris_path : Path, pred_path : Path) -> gpd.GeoDataFrame :
     predictions = pd.read_csv(pred_path)
 
     predictions["code_iris"] = predictions["code_iris"].astype(str)
+    predictions["residue"] = predictions["real_density"]-predictions["predicted_density"]
 
     pred_in_iris = iris.merge(predictions, on="code_iris", how="left")
 
@@ -62,7 +63,7 @@ def map_creation(gdf : gpd.GeoDataFrame,
     choropleth = folium.Choropleth(
         geo_data=gdf.to_json(),
         data=gdf,
-        columns=["code_iris", "pop_predicted", "real_pop"],   # [key, value]
+        columns=["code_iris", "density_predicted", "real_density", "residue"],   # [key, value]
         key_on="feature.properties.code_iris",   
         fill_color="YlOrRd",
         fill_opacity=0.7,
@@ -74,15 +75,15 @@ def map_creation(gdf : gpd.GeoDataFrame,
     choropleth.add_to(fmap)
 
     folium.GeoJsonTooltip(
-        fields=["code_iris", "pop_predicted", "real_pop"],
-        aliases=["IRIS :", "Predicted population :", "Real population density"],
+        fields=["code_iris", "density_predicted", "real_density", "residue"],
+        aliases=["IRIS :", "Predicted population :", "Real population density", "Residues (real-pred)"],
     ).add_to(choropleth.geojson)
 
     folium.LayerControl().add_to(fmap)
 
     dest = output_path / pred_path.parent.name / f"{str(pred_path.parent.name)}_map.html"
     dest.parent.mkdir(parents=True, exist_ok=True)
-    fmap.save(output_path / pred_path.parent.name / f"{str(pred_path.parent.name)}_map.html")
+    fmap.save(dest)
 
 
 if __name__=="__main__":

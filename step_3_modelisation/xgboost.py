@@ -20,11 +20,13 @@ from step_3_modelisation.data_loader import (
 RANDOM_STATE = 42
 
 PARAMS_CV = {
-    "max_iter":        randint(100, 500),   
-    "max_depth":       randint(3, 15),
-    "learning_rate":   uniform(0.01, 0.3),
-    "min_samples_leaf": randint(1, 50),
-    "l2_regularization": uniform(0, 1),
+    "max_iter":        randint(200, 800),   
+    "max_depth":       [None, 4, 6, 8, 10],
+    "learning_rate":   uniform(0.01, 0.15),
+    "min_samples_leaf": randint(15, 80),
+    "max_leaf_nodes": randint(20, 60),
+    "l2_regularization": uniform(0.1, 5.0),
+    "max_features": uniform(0.5, 0.5),
 }
 
 OUTPUT_PATH = Path("data/predictions/xgboost/")

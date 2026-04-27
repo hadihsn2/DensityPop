@@ -33,4 +33,4 @@ if __name__=="__main__":
             print(f"Script not found, skipping: {script}")
             continue
         run_script(script)
-        print("\nAll preprocessing scripts completed")
+        print("\nAll acquisition scripts completed")

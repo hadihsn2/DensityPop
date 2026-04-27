@@ -46,17 +46,35 @@ def load(path: Path) -> gpd.GeoDataFrame:
 
 
 def compute_intersections(roads_gdf: gpd.GeoDataFrame) -> int:
-    """Count road intersections via shared endpoints"""
+    """
+    Count road intersections via shared endpoints
+    Handles : LineString and MultiLineString geometries
+    """
     if roads_gdf.empty:
         return 0
+
     endpoint_counts: dict = {}
+
     for geom in roads_gdf.geometry:
         if geom is None:
             continue
-        coords = list(geom.coords)
-        for pt in [coords[0], coords[-1]]:
-            endpoint_counts[pt] = endpoint_counts.get(pt, 0) + 1
-    return sum(1 for c in endpoint_counts.values() if c > 1)
+        # LineString -> list with 1 element
+        # MultiLineString -> list with N LineStrings
+        if geom.geom_type == "LineString":
+            parts = [geom]
+        elif geom.geom_type == "MultiLineString":
+            parts = list(geom.geoms)   # .geoms iterates on sub-geometries
+        else:
+            continue
+
+        for part in parts:
+            coords = list(part.coords)
+            if len(coords) < 2:
+                continue
+            for pt in [coords[0], coords[-1]]:
+                endpoint_counts[pt] = endpoint_counts.get(pt, 0) + 1
+
+    return sum(1 for count in endpoint_counts.values() if count > 1)
 
 
 def features_for_iris(

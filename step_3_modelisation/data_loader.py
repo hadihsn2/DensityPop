@@ -13,10 +13,12 @@ from pathlib import Path
 
 
 INPUTS_PATHS : list[Path] = [
-    Path("data/cleaned/topo/topo_cleaned.gpkg"),
     Path("data/cleaned/iris/iris_cleaned.gpkg"),
+    Path("data/cleaned/iris/sirene_cleaned.gpkg"),
+    Path("data/cleaned/topo/topo_cleaned.gpkg"),
     Path("data/cleaned/orange/orange_cleaned.gpkg"),
-    Path("data/cleaned/bpe/bpe_cleaned.gpkg")
+    Path("data/cleaned/bpe/bpe_cleaned.gpkg"),
+    Path("data/cleaned/bpe/osm_cleaned.gpkg")
     ]
 
 TARGET = "density"
@@ -48,7 +50,7 @@ TEST_SIZE = .3
 def load_data(path : Path) -> gpd.GeoDataFrame :
     """Load the cleaned data"""
     if not path.exists():
-        raise FileNotFoundError(f"Wanted data does not exist at {path}")
+        raise FileNotFoundError(f"{path.name} does not exist at {path}")
     print(f"Loading {path.name}\n")
     return gpd.read_file(path)
 """

@@ -5,7 +5,7 @@ Random Forest regression for population density prediction
 """
 import geopandas as gpd
 import pandas as pd
-from scipy.stats import randint
+from scipy.stats import randint, uniform
 from pathlib import Path
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import mean_absolute_error, r2_score, root_mean_squared_error
@@ -19,10 +19,12 @@ from step_3_modelisation.data_loader import (
 RANDOM_STATE = 42
 
 PARAMS_CV = {
-    "n_estimators":     randint(100, 500),
-    "max_depth":        randint(3, 15),
-    "min_samples_split": randint(2, 10),
-    "min_samples_leaf":  randint(1, 5),
+    "n_estimators":     randint(200, 600),
+    "max_depth":        randint(5, 20),
+    "min_samples_split": randint(3, 15),
+    "min_samples_leaf":  randint(5, 20),
+    "max_features": ["sqrt", "log2", 0.5, 0.7],
+    "max_samples": uniform(0.6, 0.35),
 }
 
 OUTPUT_PATH = Path("data/predictions/random_forest/")
