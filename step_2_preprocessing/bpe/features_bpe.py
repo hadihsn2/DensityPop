@@ -5,7 +5,7 @@ Creates BPE features aggregated at IRIS level:
 - schools_density    : count(TYPEQU starts with "C") / iris_area  -> school
 - shops_density      : count(TYPEQU starts with "A") iris_area -> commercial
 - health_density     : count(TYPEQU starts with "D")  iris_area  -> health 
-- equip_score_ratio   : weighted equipment score / area_iris -> service accessibility
+- equip_score_density   : weighted equipment score / area_iris -> service accessibility
 """
 
 import geopandas as gpd

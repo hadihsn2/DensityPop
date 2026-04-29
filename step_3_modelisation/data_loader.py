@@ -6,7 +6,6 @@ data_loader.py
 - Splits into train and test sets
 """
 
-import geopandas as gpd
 import pandas as pd
 from sklearn.model_selection import train_test_split
 from pathlib import Path
@@ -20,7 +19,7 @@ FEATURES = [
     "schools_density",
     "shops_density",
     "health_density",
-    "equip_score_ratio",
+    "equip_score_density",
     # TOPO
     "total_footprint_area_density",
     "total_building_area_density",
@@ -51,17 +50,17 @@ CRS = 2154
 RANDOM_STATE = 42
 TEST_SIZE = 0.3
 
-def load_data(path : Path) -> gpd.GeoDataFrame:
+def load_data(path : Path) -> pd.DataFrame:
     """Loads the whole dataset with features"""
     if not path.exists():
         raise FileNotFoundError(f"GeoPackage not found at {path.name}")
     print("Loading data ...")
-    return gpd.read_file(path)
+    return pd.read_parquet(path)
     
 
 def train_val_test_split(
-        df: gpd.GeoDataFrame,
-) -> tuple[pd.DataFrame, pd.DataFrame, pd.Series, pd.Series]:
+        df: pd.DataFrame,
+        ) -> tuple[pd.DataFrame, pd.DataFrame, pd.Series, pd.Series]:
     """Split merged data into train and test sets"""
 
     if TARGET not in df.columns:
@@ -72,13 +71,13 @@ def train_val_test_split(
     if missing:
         print(f"Warning: features not found and skipped: {missing}")
 
-    X = df[available].copy()
-    y = df[TARGET].copy()
-
+    X : pd.DataFrame= df[available].copy()
+    y : pd.Series = df[TARGET].copy()
+    """
     # Drop geometry from X if still present
     if "geometry" in X.columns:
         X = X.drop(columns=["geometry"])
-
+    """
     # Encode 'hour' as integer if it is stored as string
     if "hour" in X.columns and X["hour"].dtype == object:
         X["hour"] = X["hour"].str.extract(r"(\d+)").astype(float)
