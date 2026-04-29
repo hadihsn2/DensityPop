@@ -3,7 +3,8 @@
 #SBATCH --job-name=osm
 #SBATCH --cpus-per-task=1
 #SBATCH --nodes=1
-#SBATCH --time=04:30:00
+#SBATCH --mem=16G
+#SBATCH --time=10:00:00
 #SBATCH --output=logs/osm_%j.out
 #SBATCH --error=logs/osm_%j.err
 

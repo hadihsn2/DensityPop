@@ -20,8 +20,8 @@ SCRIPTS : list[Path] = [
     #Path("step_2_preprocessing/bpe/clean_bpe.py"),
     #Path("step_2_preprocessing/bpe/features_bpe.py"),
     #Path("step_2_preprocessing/osm/filter_osm.py"),
-    Path("step_2_preprocessing/osm/clean_osm.py"),
-    Path("step_2_preprocessing/osm/features_osm.py"),
+    #Path("step_2_preprocessing/osm/clean_osm.py"),
+    #Path("step_2_preprocessing/osm/features_osm.py"),
     #Path("step_2_preprocessing/clean_orange.py"),
     #Path("step_2_preprocessing/merge_data.py")
 ]
