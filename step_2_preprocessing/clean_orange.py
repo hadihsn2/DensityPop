@@ -137,7 +137,7 @@ def pop_distribution(iris: gpd.GeoDataFrame,
     orange_avg = orange_avg[orange_avg["iris_codes"].apply(len) > 0].copy()
 
     iris = iris.to_crs(CRS)
-    #iris["admin_area_m2"] = iris.geometry.area
+    iris["admin_area_m2"] = iris.geometry.area
 
     print("Building zone geometries (union for grouped IRIS)...")
     records = []
@@ -165,13 +165,13 @@ def pop_distribution(iris: gpd.GeoDataFrame,
             # pseudo code : concatenation of sorted IRIS codes
             code      = "_".join(sorted(matched["code_iris"].tolist()))
 
-        density = pop_stock / area_m2 if area_m2 > 0 else float("nan")
+        pop_density = pop_stock / area_m2 if area_m2 > 0 else float("nan")
 
         records.append({
             "code_iris": code,
             "hour":      hour,
             "pop_stock": pop_stock,
-            "density":   density,
+            "pop_density":  pop_density,
             "geometry":  geom,
         })
 
@@ -183,7 +183,7 @@ def pop_distribution(iris: gpd.GeoDataFrame,
         for codes in orange_avg["iris_codes"]
         for code in codes
     )
-    missing_iris = iris[~iris["code_iris"].isin(matched_codes)][["code_iris", "geometry", "admin_area_m2"]].copy()
+    missing_iris = iris[~iris["code_iris"].isin(matched_codes)][["code_iris", "geometry"]].copy()
 
     if not missing_iris.empty:
         # One row per missing IRIS per hour (volume = 0)
@@ -193,15 +193,15 @@ def pop_distribution(iris: gpd.GeoDataFrame,
             for hour in hours:
                 missing_records.append({
                     "code_iris": row["code_iris"],
-                    "hour":      hour,
+                    "hour": hour,
                     "pop_stock": 0.0,
-                    "density":   0.0,
+                    "pop_density": 0.0,
                     "geometry":  row["geometry"],
                 })
         missing_gdf = gpd.GeoDataFrame(missing_records, crs=CRS)
         result = pd.concat([result, missing_gdf], ignore_index=True)
 
-    result = result[["code_iris", "hour", "density", "pop_stock", "geometry"]]
+    result = result[["code_iris", "hour", "pop_density", "pop_stock", "geometry"]]
 
     print(f"IRIS/pseudo-IRIS filled with 0 : {(result['pop_stock'] == 0).sum()}/{len(result)}")
     print(f"Final dataset : {len(result)} rows, {result.shape[1]} columns")

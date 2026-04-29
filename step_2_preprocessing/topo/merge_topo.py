@@ -5,12 +5,11 @@ Merges all topo_cleaned_{departements}.py
 """
 
 import geopandas as gpd
-import os
 import pandas as pd
 from pathlib import Path
 
 
-DEPARTEMENTS = list(range(67,68))
+DEPARTEMENTS = list(range(1,96))
 INPUT_PATH = Path("data/cleaned/topo")
 OUTPUT_PATH = Path("data/cleaned/topo/topo_cleaned.gpkg")
 
@@ -27,12 +26,21 @@ def merge_all() -> gpd.GeoDataFrame :
     gdfs = []
 
     for dep in DEPARTEMENTS:
+        if dep==20:
+            continue
         gdf = load_topo(dep)
         if gdf is not None:
-            gdf["department"] = dep
             gdfs.append(gdf)
+    if not gdfs:
+        raise ValueError("No department files found to merge.")
+
     merged = gpd.GeoDataFrame(pd.concat(gdfs, ignore_index=True), crs=gdfs[0].crs)
     
+    # Remove IRIS that appear in multiple departments (border IRIS)
+    # Keep the first occurrence
+    merged = merged.drop_duplicates(subset="code_iris", keep="first")
+
+    print(f"Merged : {len(merged)} IRIS total")
     return merged
 
 def export(gdf: gpd.GeoDataFrame) -> None:

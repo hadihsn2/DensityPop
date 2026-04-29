@@ -1,8 +1,8 @@
 """
 features_sirene.py
 
-- nb_companies      : count(siret) per IRIS -> employment attractors
-- estimated_workers : sum(estimated_workers) per IRIS -> workforce proxy
+- nb_companies_density      : count(siret) / iris_area -> employment attractors
+- workers_density : sum(estimated_workers) / iris_area -> workforce proxy
 - activity_diversity: Shannon entropy on NAF sections per IRIS -> functional mix
 - tertiary_ratio    : share of tertiary sector establishments per IRIS
 """
@@ -30,6 +30,14 @@ def load_sirene(path : Path) -> gpd.GeoDataFrame:
         raise FileNotFoundError(f"SIRENE doesn't exist at {path}")
     print("Loading SIRENE with features from {path}\n")
     return gpd.read_file(path)
+
+def build_iris_area(iris: gpd.GeoDataFrame) -> pd.DataFrame:
+    """
+    Returns a DataFrame with code_iris and admin_area_m2
+    """
+    df = iris[["code_iris"]].copy()
+    df["admin_area_m2"] = iris.geometry.area
+    return df
 
 def shannon_entropy(series: pd.Series) -> float:
     """
@@ -61,6 +69,7 @@ def create_features(
 
     sirene = sirene.to_crs(CRS)
     iris = iris.to_crs(CRS)
+    iris_area = build_iris_area(iris)
 
     # "G4711Z" -> "G"
     sirene["naf_section"] = sirene["activitePrincipaleEtablissement"].str[0].str.upper()
@@ -83,6 +92,14 @@ def create_features(
         )
         .reset_index()
     )
+
+    agg_base = agg_base.merge(iris_area, on="code_iris", how="left")
+    area = agg_base["admin_area_m2"].replace(0, float("nan"))
+
+    agg_base["nb_companies_density"] = agg_base["nb_companies"] / area
+    agg_base["workers_density"]      = agg_base["estimated_workers"] / area
+
+    agg_base = agg_base.drop(columns=["nb_companies", "estimated_workers", "admin_area_m2"])
 
     # activity_diversity
     agg_shannon = (
@@ -108,8 +125,8 @@ def create_features(
         iris_features = iris_features.merge(agg, on="code_iris", how="left")
 
     # Fill IRIS with no establishments
-    fill_zero = ["nb_companies", "estimated_workers", "activity_diversity", "tertiary_ratio"]
-    iris_features[fill_zero] = iris_features[fill_zero].fillna(0)
+    fill_cols = ["nb_companies_density", "workers_density", "activity_diversity", "tertiary_ratio"]
+    iris_features[fill_cols] = iris_features[fill_cols].fillna(0)
 
     print(f"Features created : {len(iris_features)} IRIS, {iris_features.shape[1]} columns")
     print(f"Columns : {iris_features.columns.tolist()}")
@@ -117,7 +134,7 @@ def create_features(
 
 
 def export_features(gdf: gpd.GeoDataFrame, output_path: Path) -> None:
-    """Export IRIS with SIRENE features to GeoPackage."""
+    """Export IRIS with SIRENE features to GeoPackage"""
     output_path.parent.mkdir(parents=True, exist_ok=True)
     gdf.to_file(output_path, driver="GPKG")
     print(f"SIRENE features exported to {output_path}")

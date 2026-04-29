@@ -2,10 +2,10 @@
 features_bpe.py
 
 Creates BPE features aggregated at IRIS level:
-- nb_schools    : count(TYPEQU starts with "C") per IRIS  -> school
-- nb_shops      : count(TYPEQU starts with "A") per IRIS  -> commercial
-- nb_health     : count(TYPEQU starts with "D")  per IRIS  -> health 
-- equip_score   : weighted sum by equipment type per IRIS  -> service accessibility
+- schools_density    : count(TYPEQU starts with "C") / iris_area  -> school
+- shops_density      : count(TYPEQU starts with "A") iris_area -> commercial
+- health_density     : count(TYPEQU starts with "D")  iris_area  -> health 
+- equip_score_ratio   : weighted equipment score / area_iris -> service accessibility
 """
 
 import geopandas as gpd
@@ -35,7 +35,7 @@ def load_bpe(path: Path) -> gpd.GeoDataFrame:
 
 
 def load_iris(path: Path) -> gpd.GeoDataFrame:
-    """Load cleaned IRIS boundaries."""
+    """Load cleaned IRIS boundaries"""
     if not path.exists():
         raise FileNotFoundError(f"IRIS not found at {path}")
     print(f"Loading IRIS from {path}...")
@@ -56,19 +56,41 @@ def equipment_score(typequ_series: pd.Series) -> float:
                 break  # only one prefix per equipment
     return score
 
+def build_iris_area(iris: gpd.GeoDataFrame) -> pd.DataFrame:
+    """
+    Returns a DataFrame with code_iris and admin_area_m2
+    """
+    df = iris[["code_iris"]].copy()
+    df["admin_area_m2"] = iris.geometry.area
+    return df
+
+def normalize_by_area(agg: pd.DataFrame,
+                      raw_col: str,
+                      density_col: str,
+                      iris_area: pd.DataFrame) -> pd.DataFrame:
+    """
+    Merges area onto agg then divides raw_col by admin_area_m2
+    Returns agg with density_col added and raw_col + area dropped
+    """
+    agg = agg.merge(iris_area, on="code_iris", how="left")
+    area = agg["admin_area_m2"].replace(0, float("nan"))
+    agg[density_col] = agg[raw_col] / area
+    return agg.drop(columns=[raw_col, "admin_area_m2"])
+
 
 def create_features(
         bpe: gpd.GeoDataFrame,
         iris: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     """
     - Tags each BPE equipment with its IRIS code
-    - Aggregates features at IRIS level
+    - Aggregates features at IRIS level and normalize
     """
 
-    bpe = bpe.to_crs(CRS)
+    bpe  = bpe.to_crs(CRS)
     iris = iris.to_crs(CRS)
 
-    # Spatial join
+    iris_area = build_iris_area(iris)
+
     tagged = gpd.sjoin(
         left_df=bpe,
         right_df=iris[["code_iris", "geometry"]],
@@ -76,62 +98,52 @@ def create_features(
         predicate="within",
     ).drop(columns=["index_right"], errors="ignore")
 
-    # nb_schools 
+    # ── Raw counts
     schools = (
         tagged[tagged["TYPEQU"].str.startswith("C")]
-        .groupby("code_iris")
-        .size()
-        .rename("nb_schools")
-        .reset_index()
+        .groupby("code_iris").size()
+        .rename("nb_schools").reset_index()
     )
-
-    # nb_shops
     shops = (
         tagged[tagged["TYPEQU"].str.startswith("A")]
-        .groupby("code_iris")
-        .size()
-        .rename("nb_shops")
-        .reset_index()
+        .groupby("code_iris").size()
+        .rename("nb_shops").reset_index()
     )
-
-    # nb_health
     health = (
         tagged[tagged["TYPEQU"].str.startswith("D")]
-        .groupby("code_iris")
-        .size()
-        .rename("nb_health")
-        .reset_index()
+        .groupby("code_iris").size()
+        .rename("nb_health").reset_index()
     )
-
-    # equip_score 
     score = (
-        tagged
-        .groupby("code_iris")["TYPEQU"]
+        tagged.groupby("code_iris")["TYPEQU"]
         .apply(equipment_score)
-        .rename("equip_score")
-        .reset_index()
+        .rename("equip_score").reset_index()
     )
 
-    # Merge to IRIS
+    # ── Normalize by area with merge 
+    schools = normalize_by_area(schools, "nb_schools",  "schools_density",      iris_area)
+    shops   = normalize_by_area(shops,   "nb_shops",    "shops_density",        iris_area)
+    health  = normalize_by_area(health,  "nb_health",   "health_density",       iris_area)
+    score   = normalize_by_area(score,   "equip_score", "equip_score_density",  iris_area)
+
+    # ── Merge all onto IRIS 
     iris_features = iris.copy()
     for agg in [schools, shops, health, score]:
         iris_features = iris_features.merge(agg, on="code_iris", how="left")
 
-    # 0 to IRIS with no equipment
-    fill_cols = ["nb_schools", "nb_shops", "nb_health", "equip_score"]
+    fill_cols = ["schools_density", "shops_density", "health_density", "equip_score_density"]
     iris_features[fill_cols] = iris_features[fill_cols].fillna(0)
 
+    iris_features = iris_features[[
+        "code_iris",
+        "schools_density",
+        "shops_density",
+        "health_density",
+        "equip_score_density",
+        "geometry",
+    ]]
+
     print(f"Features created : {len(iris_features)} IRIS, {iris_features.shape[1]} columns")
-    print(f"Columns : {iris_features.columns.tolist()}")
-
-    # Keep wanted columns
-    iris_features = iris_features[["code_iris",
-                                   "nb_schools", 
-                                   "nb_shops", 
-                                   "nb_health", 
-                                   "equip_score",
-                                   "geometry"]]
-
     return iris_features
 
 

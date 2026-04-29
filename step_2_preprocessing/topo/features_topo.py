@@ -2,18 +2,20 @@
 features_topo.py
 
 Creating features useful to density prediction :
-- total_footprint_area = base area of a building
-- total_building_area  = sum(NB_ETAGES × one_floor_area) per IRIS : volume capacity
-- residential_ratio    = count(NATURE=="Indifférenciée") / count(*) : proportion of residential area
-- activity_ratio       = count(NATURE=="Industriel, agricole ou commercial") / count(*) : proportion of economic activity
-- mean_height          = mean(HAUTEUR) per IRIS : urban verticality
-- built_density        = sum(one_floor_area) / area_iris_m2  : ration of occupied 
+- total_footprint_area_density  = sum(footprint) / area_iris
+- total_building_area_density   = sum(nb_floors x footprint) / area_iris
+- mean_height                   = mean(HAUTEUR) 
+- mean_nb_floors                = mean(NB_ETAGES) 
+- residential_ratio             = count(résidentiel) / count(*)
+- activity_ratio                = count(activité) / count(*)
+- built_density                 = sum(footprint) / area_iris
 """
 
 import geopandas as gpd
+import pandas as pd
 from pathlib import Path
 
-DEPARTEMENTS = list(range(67,68))
+DEPARTEMENTS = list(range(1,96))
 TOPO_INOUT_PATH : Path = Path("data/cleaned/topo")
 IRIS_INPUT_PATH : Path = Path("data/cleaned/iris/iris_cleaned.gpkg")
 CRS = 2154
@@ -35,18 +37,47 @@ def load_iris(path : Path) -> gpd.GeoDataFrame :
     print(f"Loading IRIS with features from {path}\n")
     return gpd.read_file(path, layer = "iris_cleaned")
 
+
+def filter_iris_by_dep(iris: gpd.GeoDataFrame,
+                       topo: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    """
+    Keep only IRIS intersecting the department's bounding box
+    """
+    topo_proj = topo.to_crs(CRS)
+    iris_proj = iris.to_crs(CRS)
+
+    bbox = topo_proj.total_bounds  # (minx, miny, maxx, maxy)
+
+    iris_dep = iris_proj.cx[bbox[0]:bbox[2], bbox[1]:bbox[3]].copy()
+
+    print(f"IRIS filtered : {len(iris_dep)}/{len(iris)} kept for this department")
+    return iris_dep
+
+def build_iris_area(iris: gpd.GeoDataFrame) -> pd.DataFrame:
+    """
+    Returns a DataFrame with code_iris and admin_area_m2
+    No index misalignment
+    """
+    df = iris[["code_iris"]].copy()
+    df["admin_area_m2"] = iris.geometry.area
+    return df
+
 def create_features(topo : gpd.GeoDataFrame, 
               iris : gpd.GeoDataFrame) -> gpd.GeoDataFrame :
     """
-    1. Intersection using geometries : add code_iris to each feature
-    2. Groupby code_iris : mean of numeric features
+    1. Filter IRIS to department boundaries
+    2. Spatial join topo centroids -> IRIS
+    3. Aggregate features per IRIS
     """
 
-    topo["geometry"] = topo.geometry.centroid
-
-    topo = topo.to_crs(CRS)
+    iris = filter_iris_by_dep(iris, topo)
+    topo = topo.to_crs(CRS).copy()
     iris = iris.to_crs(CRS)
 
+    iris_area = build_iris_area(iris)
+    topo["geometry"] = topo.geometry.centroid
+
+    
     # Spatial join : add code_iris to each TOPO feature
     sjoin : gpd.GeoDataFrame = gpd.sjoin(
         left_df=topo,
@@ -66,29 +97,39 @@ def create_features(topo : gpd.GeoDataFrame,
     aggregation = (
         sjoin
         .groupby(by="code_iris")
-        .agg({
-            "one_floor_area": "sum",
-            "building_area": "sum",
-            "hauteur": "mean",
-            "nombre_d_etages": "mean"
-        })
-        .rename(columns={
-            "one_floor_area": "total_footprint_area",
-            "building_area": "total_building_area",
-            "hauteur": "mean_height",
-            "nombre_d_etages": "mean_nb_floors"
-        })
+        .agg(
+            total_footprint_area = ("one_floor_area", "sum"),
+            total_building_area  = ("building_area",  "sum"),
+            mean_height          = ("hauteur",         "mean"),
+            mean_nb_floors       = ("nombre_d_etages", "mean"),
+        )
         .reset_index()
     )
 
+    aggregation = aggregation.merge(iris_area, on="code_iris", how="left")
+    area = aggregation["admin_area_m2"].replace(0, float("nan"))
+
+    # Normalizing data to the IRIS boundaries
+    aggregation["total_footprint_area_density"] = aggregation["total_footprint_area"] / area
+    aggregation["total_building_area_density"]  = aggregation["total_building_area"]  / area
+    aggregation["built_density"]                = aggregation["total_footprint_area"] / area
+
     # Count of TOPO type of building
-    nature_counts = sjoin.groupby(["code_iris","nature"]).size().unstack(fill_value=0)
-    total = nature_counts.sum(axis=1).replace(0,1)
+    nature_counts = (sjoin
+                     .groupby(["code_iris","nature"])
+                     .size()
+                     .unstack(fill_value=0)
+                     )
+    nature_counts = nature_counts.merge(iris_area, on="code_iris", how="left")
+    total = nature_counts.drop(columns=["code_iris", "admin_area_m2"]).sum(axis=1).replace(0, 1)
+
     nature_counts["residential_ratio"] = (
         nature_counts.get("Indifférenciée", 0) / total)
 
     nature_counts["activity_ratio"] = (
-        nature_counts.get("Industriel, agricole ou commercial", 0) / total)   
+        nature_counts.get("Industriel, agricole ou commercial", 0) / total)
+
+    nature_counts = nature_counts[["residential_ratio", "activity_ratio"]].reset_index()
 
     # Merging new features with iris
     iris_features = iris.merge(aggregation, how="left", on="code_iris")
@@ -98,19 +139,21 @@ def create_features(topo : gpd.GeoDataFrame,
     # Finally, computing the density of the built
     iris_features["built_density"] = (
         iris_features["total_footprint_area"] /
-        iris_features["admin_area_m2"]
+        iris_features.geometry.area.replace(0, float("nan"))
         )
 
     # keep useful columns
-    iris_features = iris_features[["code_iris", 
-                                  "total_footprint_area",
-                                  "total_building_area",
-                                  "mean_height",
-                                  "mean_nb_floors",
-                                  "residential_ratio",
-                                  "activity_ratio",
-                                  "built_density",
-                                  "geometry"]]
+    iris_features = iris_features[["code_iris",
+        "total_footprint_area_density",
+        "total_building_area_density",
+        "mean_height",
+        "mean_nb_floors",
+        "residential_ratio",
+        "activity_ratio",
+        "built_density",
+        "geometry",]]
+    
+
     return iris_features
 
 def export_new_topo(dep: int, gdf : gpd.GeoDataFrame)-> None:
@@ -124,9 +167,12 @@ def export_new_topo(dep: int, gdf : gpd.GeoDataFrame)-> None:
 
 
 if __name__=="__main__":
+    iris = load_iris(IRIS_INPUT_PATH) 
+
     for dep in DEPARTEMENTS :
+        if dep==20:
+            continue
         topo = load_topo(dep)
-        iris = load_iris(IRIS_INPUT_PATH)
 
         topo_features_dep = create_features(topo, iris)
         export_new_topo(dep, topo_features_dep)

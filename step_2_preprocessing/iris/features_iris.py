@@ -1,8 +1,6 @@
 """
 features_iris.py
 
-Features created :
-- admin_area_m2 : the area of the administratif zone
 """
 
 import geopandas as gpd
@@ -20,16 +18,6 @@ def load_iris(path : Path) -> gpd.GeoDataFrame :
     return gpd.read_file(path, layer = "iris_cleaned")
 
 
-def create_features(gdf : gpd.GeoDataFrame) -> gpd.GeoDataFrame :
-    """Creates IRIS features : area and compact space"""
-
-    gdf_features = gdf.copy().to_crs(CRS)
-
-    gdf_features["admin_area_m2"] = gdf_features.geometry.area
-
-
-    return gdf_features
-
 
 def export_features(output_path : Path, gdf : gpd.GeoDataFrame) -> None :
     """Exports the IRIS cleaned dataset"""
@@ -39,6 +27,5 @@ def export_features(output_path : Path, gdf : gpd.GeoDataFrame) -> None :
 
 if __name__=="__main__":
     cleaned = load_iris(INPUT_OUTPUT_PATH)
-    cleaned_with_features = create_features(cleaned)
-    export_features(INPUT_OUTPUT_PATH, cleaned_with_features)
+    export_features(INPUT_OUTPUT_PATH, cleaned)
  

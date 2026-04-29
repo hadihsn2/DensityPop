@@ -5,11 +5,10 @@ Extract columns of interest, clean and export BD TOPO building layer
 """
 
 import geopandas as gpd
-import pandas as pd
 from pathlib import Path
 
 
-DEPARTEMENTS = list(range(67,68))
+DEPARTEMENTS = list(range(1,96))
 INPUT_PATH = Path("data/raw/topo")
 OUTPUT_PATH = Path("data/cleaned/topo")
 COLUMNS_OF_INTEREST = ["nombre_de_logements", 
@@ -79,6 +78,8 @@ def export_topo(dep: int, gdf : gpd.GeoDataFrame, output_path : Path)-> None:
 
 if __name__=="__main__":
     for dep in DEPARTEMENTS:
+        if dep==20:
+            continue
         raw = load_topo(dep)
         cleaned = clean_topo(raw)
         export_topo(dep, cleaned, OUTPUT_PATH)

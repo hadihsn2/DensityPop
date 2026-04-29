@@ -32,11 +32,12 @@ AMENITY_KEEP = [
     "theatre", "cinema", "nightclub", "arts_centre", "community_centre",
     "place_of_worship"
 ]
+"""
 HIGHWAY_KEEP = [
     "motorway", "trunk", "primary", "secondary", "tertiary",
     "residential", "living_street", "pedestrian", "cycleway",
     "motorway_link", "trunk_link", "primary_link", "secondary_link"]
-
+"""
 
 def load_iris_bbox(iris_path: Path) -> tuple:
     """
@@ -115,7 +116,7 @@ def clean_roads(roads: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     initial_len = len(roads)
     roads = roads[roads.geometry.notnull() & roads.geometry.is_valid]
     roads = roads[roads["highway"].notna()]
-    roads = roads[roads["highway"].isin(HIGHWAY_KEEP)]
+    #roads = roads[roads["highway"].isin(HIGHWAY_KEEP)]
 
     dropped = initial_len - len(roads)
     print(f"Roads cleaned : {len(roads)} kept, {dropped} dropped")

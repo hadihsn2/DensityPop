@@ -9,7 +9,7 @@ import py7zr
 from pathlib import Path
 
 
-DEPARTEMENTS = list(range(67,68))
+DEPARTEMENTS = list(range(1,96))
 INOUT_PATH = Path("data/raw/topo")
 
 def extract_remove_7z(dep : int) -> None :
@@ -39,6 +39,8 @@ def extract_remove_7z(dep : int) -> None :
 
 if __name__=="__main__":
     for dep in DEPARTEMENTS:
+        if dep==20:
+            continue
         extract_remove_7z(dep)
 
 
