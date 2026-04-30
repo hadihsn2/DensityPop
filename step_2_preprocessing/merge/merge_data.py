@@ -1,7 +1,7 @@
 """
 merge_data.py
 
-Merges all .gpkg (OSM, SIRENE? ORANGE, BPE, IRIS, BD_TOPO) into a unique GeoPackage"""
+Merges all .parquet (OSM, SIRENE, ORANGE, BPE, IRIS, BD_TOPO) into a unique parquet"""
 
 
 import geopandas as gpd
@@ -10,25 +10,31 @@ from pathlib import Path
 
 INPUT_PATHS = [
     Path("data/cleaned/iris/iris_cleaned.gpkg"),
-    Path("data/cleaned/sirene/sirene_cleaned.gpkg"),
-    Path("data/cleaned/topo/topo_cleaned.gpkg"),
-    Path("data/cleaned/orange/orange_cleaned.gpkg"),
-    Path("data/cleaned/bpe/bpe_cleaned.gpkg"),
-    Path("data/cleaned/osm/osm_cleaned.gpkg"),
+    Path("data/cleaned/sirene/sirene_cleaned.parquet"),
+    Path("data/cleaned/topo/topo_cleaned.parquet"),
+    Path("data/cleaned/orange/orange_cleaned.parquet"),
+    Path("data/cleaned/bpe/bpe_cleaned.parquet"),
+    Path("data/cleaned/osm/osm_cleaned.parquet"),
 ]
 OUTPUT_PATH = Path("data/cleaned")
 CRS=2154
 
-def load_data(path: Path) -> gpd.GeoDataFrame:
-    """Load a cleaned with features GeoPackage"""
+def load_data(path: Path) -> pd.DataFrame:
+    """Load a cleaned dataset with features parquet"""
+    if not path.exists():
+        raise FileNotFoundError(f"{path.name} not found at {path}")
+    print(f"Loading {path.name}...")
+    return pd.read_parquet(path)
+
+def load_iris(path:Path)-> gpd.GeoDataFrame:
+    """Loads IRIS with geometries"""
     if not path.exists():
         raise FileNotFoundError(f"{path.name} not found at {path}")
     print(f"Loading {path.name}...")
     return gpd.read_file(path)
 
-
 def merge_data_with_iris(
-        gdfs: list[gpd.GeoDataFrame],
+        gdfs: list[pd.DataFrame],
         iris: gpd.GeoDataFrame,
         names: list[str]) -> gpd.GeoDataFrame:
     """
@@ -90,7 +96,7 @@ if __name__=="__main__":
 
     other_paths = [p for p in INPUT_PATHS if p != iris_path]
 
-    iris      = load_data(iris_path)
+    iris      = load_iris(iris_path)
     data_list = [load_data(p) for p in other_paths]
     names     = [p.parent.name for p in other_paths]
 

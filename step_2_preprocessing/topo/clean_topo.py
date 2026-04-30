@@ -68,11 +68,11 @@ def clean_topo(gdf : gpd.GeoDataFrame)-> gpd.GeoDataFrame:
 
 
 def export_topo(dep: int, gdf : gpd.GeoDataFrame, output_path : Path)-> None:
-    """Export the cleaned GeoDataFrame to GeoPackage"""
+    """Export the cleaned GeoDataFrame to parquet"""
     dep_str = str(dep).zfill(2)
     path : Path = output_path / f"topo_cleaned_{dep_str}.gpkg"
     path.parent.mkdir(parents=True, exist_ok=True)
-    gdf.to_file(path, driver="GPKG")
+    gdf.to_parquet(path, compression="brotli")
     print(f"New BD TOPO for dep {dep_str} exported to {output_path}")
 
 

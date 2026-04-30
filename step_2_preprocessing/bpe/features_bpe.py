@@ -12,7 +12,8 @@ import geopandas as gpd
 import pandas as pd
 from pathlib import Path
 
-BPE_INOUT_PATH  = Path("data/cleaned/bpe/bpe_cleaned.gpkg")
+BPE_INPUT_PATH  = Path("data/cleaned/bpe/bpe_cleaned.gpkg")
+BPE_OUTPUT_PATH  = Path("data/cleaned/bpe/bpe_cleaned.parquet")
 IRIS_INPUT_PATH = Path("data/cleaned/iris/iris_cleaned.gpkg")
 CRS = 2154
 
@@ -80,7 +81,7 @@ def normalize_by_area(agg: pd.DataFrame,
 
 def create_features(
         bpe: gpd.GeoDataFrame,
-        iris: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+        iris: gpd.GeoDataFrame) -> pd.DataFrame:
     """
     - Tags each BPE equipment with its IRIS code
     - Aggregates features at IRIS level and normalize
@@ -140,22 +141,21 @@ def create_features(
         "shops_density",
         "health_density",
         "equip_score_density",
-        "geometry",
     ]]
 
     print(f"Features created : {len(iris_features)} IRIS, {iris_features.shape[1]} columns")
     return iris_features
 
 
-def export_features(gdf: gpd.GeoDataFrame, output_path: Path) -> None:
+def export_features(df: pd.DataFrame, output_path: Path) -> None:
     """Export IRIS with BPE features"""
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    gdf.to_file(output_path, driver="GPKG")
+    df.to_parquet(output_path, compression="brotli")
     print(f"BPE features exported to {output_path}")
 
 
 if __name__ == "__main__":
-    bpe  = load_bpe(BPE_INOUT_PATH)
+    bpe  = load_bpe(BPE_INPUT_PATH)
     iris = load_iris(IRIS_INPUT_PATH)
     iris_with_features = create_features(bpe, iris)
-    export_features(iris_with_features, BPE_INOUT_PATH)
+    export_features(iris_with_features, BPE_OUTPUT_PATH)

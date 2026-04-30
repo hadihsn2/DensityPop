@@ -28,7 +28,7 @@ def load_topo(dep : int) -> gpd.GeoDataFrame :
     if not path.exists():
         raise FileNotFoundError(f"Bd_TOPO does not exist at {path}")
     print(f"Loading BD_TOPO from {path}\n")
-    return gpd.read_file(path)
+    return gpd.read_parquet(path)
 
 def load_iris(path : Path) -> gpd.GeoDataFrame :
     """Loads the IRIS with features"""
@@ -63,7 +63,7 @@ def build_iris_area(iris: gpd.GeoDataFrame) -> pd.DataFrame:
     return df
 
 def create_features(topo : gpd.GeoDataFrame, 
-              iris : gpd.GeoDataFrame) -> gpd.GeoDataFrame :
+              iris : gpd.GeoDataFrame) -> pd.DataFrame :
     """
     1. Filter IRIS to department boundaries
     2. Spatial join topo centroids -> IRIS
@@ -119,6 +119,7 @@ def create_features(topo : gpd.GeoDataFrame,
                      .groupby(["code_iris","nature"])
                      .size()
                      .unstack(fill_value=0)
+                     .reset_index()
                      )
     nature_counts = nature_counts.merge(iris_area, on="code_iris", how="left")
     total = nature_counts.drop(columns=["code_iris", "admin_area_m2"]).sum(axis=1).replace(0, 1)
@@ -129,7 +130,7 @@ def create_features(topo : gpd.GeoDataFrame,
     nature_counts["activity_ratio"] = (
         nature_counts.get("Industriel, agricole ou commercial", 0) / total)
 
-    nature_counts = nature_counts[["residential_ratio", "activity_ratio"]].reset_index()
+    nature_counts = nature_counts[["residential_ratio", "activity_ratio", "code_iris"]].reset_index()
 
     # Merging new features with iris
     iris_features = iris.merge(aggregation, how="left", on="code_iris")
@@ -150,19 +151,18 @@ def create_features(topo : gpd.GeoDataFrame,
         "mean_nb_floors",
         "residential_ratio",
         "activity_ratio",
-        "built_density",
-        "geometry",]]
+        "built_density"]]
     
 
     return iris_features
 
-def export_new_topo(dep: int, gdf : gpd.GeoDataFrame)-> None:
+def export_new_topo(dep: int, df : pd.DataFrame)-> None:
     """Export TOPO with features"""
     output_path = TOPO_INOUT_PATH
     dep_str = str(dep).zfill(2)
     path : Path = output_path / f"topo_cleaned_{dep_str}.gpkg"
     path.parent.mkdir(parents=True, exist_ok=True)
-    gdf.to_file(path, driver="GPKG")
+    df.to_parquet(path, compression="brotli")
     print(f"New BD TOPO for dep {dep_str} exported to {output_path}")
 
 

@@ -12,7 +12,9 @@ import pandas as pd
 import numpy as np
 from pathlib import Path
 
-SIRENE_INOUT_PATH = Path("data/cleaned/sirene/sirene_cleaned.gpkg")
+SIRENE_INPUT_PATH = Path("data/cleaned/sirene/sirene_cleaned.gpkg")
+SIRENE_OUTPUT_PATH = Path("data/cleaned/sirene/sirene_cleaned.parquet")
+
 IRIS_INPUT_PATH : Path = Path("data/cleaned/iris/iris_cleaned.gpkg")
 CRS = 2154
 TERTIARY_SECTIONS = ["G", "I", "J", "K", "M", "N", "L", "O", "P", "Q", "R", "S"]
@@ -61,7 +63,7 @@ def compute_tertiary_ratio(group: pd.Series) -> float:
 
 def create_features(
         sirene: gpd.GeoDataFrame,
-        iris: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+        iris: gpd.GeoDataFrame) -> pd.DataFrame:
     """
     - Tags each SIRENE establishment with its IRIS code
     - Aggregates features at IRIS level
@@ -128,22 +130,23 @@ def create_features(
     fill_cols = ["nb_companies_density", "workers_density", "activity_diversity", "tertiary_ratio"]
     iris_features[fill_cols] = iris_features[fill_cols].fillna(0)
 
+    iris_features = iris_features.drop(columns=["geometry"]).copy()
     print(f"Features created : {len(iris_features)} IRIS, {iris_features.shape[1]} columns")
     print(f"Columns : {iris_features.columns.tolist()}")
     return iris_features
 
 
-def export_features(gdf: gpd.GeoDataFrame, output_path: Path) -> None:
-    """Export IRIS with SIRENE features to GeoPackage"""
+def export_features(df: pd.DataFrame, output_path: Path) -> None:
+    """Export IRIS with SIRENE features to parquet"""
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    gdf.to_file(output_path, driver="GPKG")
+    df.to_parquet(output_path, compression="brotli")
     print(f"SIRENE features exported to {output_path}")
 
 if __name__=="__main__":
     iris = load_iris(IRIS_INPUT_PATH)
-    sirene = load_sirene(SIRENE_INOUT_PATH)
+    sirene = load_sirene(SIRENE_INPUT_PATH)
     sirene_features = create_features(sirene, iris)
-    export_features(sirene_features, SIRENE_INOUT_PATH)
+    export_features(sirene_features, SIRENE_OUTPUT_PATH)
 
     
 

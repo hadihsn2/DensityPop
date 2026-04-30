@@ -13,7 +13,7 @@ PERIODS : list[int] = list(range(9,16)) # 9=10h and 15=16h
 ORANGE_PATH = Path("data/raw/orange/BD_OrangeFluxVision_mars2025/BD_OrangeFluxVision_mars2025/Dataset Population_10157184")
 DICT_PATH = Path("data/raw/orange/BD_OrangeFluxVision_mars2025/BD_OrangeFluxVision_mars2025/Documentation_17478694/Dico_Iris2021_Lev1_2_3_original_retreat_jb.xlsx")
 IRIS_PATH = Path("data/cleaned/iris/iris_cleaned.gpkg") # already preprocessed
-OUTPUT_PATH = Path("data/cleaned/orange/orange_cleaned.gpkg")
+OUTPUT_PATH = Path("data/cleaned/orange/orange_cleaned.parquet")
 CRS=2154
 
 def list_orange_paths() -> list[Path] :
@@ -84,17 +84,19 @@ def translate_orange_ids(orange_id: str,
                          translation_sheet: pd.DataFrame) -> list[str]:
     """Returns the corresponding IRIS ID """
 
-    COL_ORANGE = "Lev3_NE_ID"
-    COL_IRIS   = "CODE_IRIS"
+    #COL_ORANGE = "Lev3_NE_ID"
+    #COL_IRIS   = "CODE_IRIS"
 
     len_orange_id = len(orange_id)
 
     if len_orange_id == 5 :
         return [orange_id]
-    elif len_orange_id == 6 :
-        mask = translation_sheet[COL_ORANGE] == orange_id
-        iris_codes = translation_sheet.loc[mask, COL_IRIS].tolist()
-        return iris_codes
+    
+    #elif len_orange_id == 6 :
+    #    mask = translation_sheet[COL_ORANGE] == orange_id
+    #    iris_codes = translation_sheet.loc[mask, COL_IRIS].tolist()
+    #    return iris_codes
+    
     elif len_orange_id == 8 : 
         orange_id = f"0{orange_id}"
         return [orange_id]
@@ -117,7 +119,7 @@ def averaging_orange(orange_df : pd.DataFrame) -> pd.DataFrame:
 
 def pop_distribution(iris: gpd.GeoDataFrame,
                      orange_df: pd.DataFrame,
-                     translation_sheet: pd.DataFrame) -> gpd.GeoDataFrame:
+                     translation_sheet: pd.DataFrame) -> pd.DataFrame:
     """
     - For each Orange zone, extract the corresponding IRIS geometry (or union of geometries)
     - Assigns population stock and density to each zone (real or pseudo-IRIS)
@@ -201,17 +203,17 @@ def pop_distribution(iris: gpd.GeoDataFrame,
         missing_gdf = gpd.GeoDataFrame(missing_records, crs=CRS)
         result = pd.concat([result, missing_gdf], ignore_index=True)
 
-    result = result[["code_iris", "hour", "pop_density", "pop_stock", "geometry"]]
+    result = result[["code_iris", "hour", "pop_density", "pop_stock"]]
 
     print(f"IRIS/pseudo-IRIS filled with 0 : {(result['pop_stock'] == 0).sum()}/{len(result)}")
     print(f"Final dataset : {len(result)} rows, {result.shape[1]} columns")
 
-    return gpd.GeoDataFrame(result, crs=CRS)
+    return result
 
-def export_orange(gdf: gpd.GeoDataFrame, output_path : Path) -> None:
+def export_orange(df: pd.DataFrame, output_path : Path) -> None:
     """Exports processed Orange dataset"""
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    gdf.to_file(output_path, driver="GPKG")
+    df.to_parquet(output_path, compression="brotli")
     print(f"Exported to {output_path}")
 
 if __name__=="__main__":

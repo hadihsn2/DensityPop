@@ -22,7 +22,7 @@ from pathlib import Path
 
 POIS_PATH = Path("data/cleaned/osm/pois_cleaned.gpkg")
 ROADS_PATH = Path("data/cleaned/osm/roads_cleaned.gpkg")
-OUTPUT_PATH : Path = Path("data/cleaned/osm/osm_cleaned.gpkg")
+OUTPUT_PATH : Path = Path("data/cleaned/osm/osm_cleaned.parquet")
 IRIS_INPUT_PATH : Path = Path("data/cleaned/iris/iris_cleaned.gpkg")
 CRS=2154
 
@@ -33,10 +33,10 @@ TRANSPORT_TAGS  = ["bus_stop", "bus_station", "station", "halt",
                    "tram_stop", "subway_entrance", "ferry_terminal", "taxi"]
 LEISURE_TAGS    = ["park", "playground", "theatre", "cinema", 
                    "arts_centre", "community_centre"]
-"""
+
 PRIMARY_HIGHWAY = ["motorway", "trunk", "primary", "secondary",
                    "motorway_link", "trunk_link", "primary_link", "secondary_link"]
-"""
+
 
 def load(path: Path) -> gpd.GeoDataFrame:
     """Loads a GeoDataFrame"""
@@ -116,7 +116,7 @@ def features_for_iris(
     highway_col       = next((c for c in ["highway", "fclass"] if c in roads_in.columns), None)
 
     if highway_col and not roads_in.empty:
-        primary_length    = roads_in[roads_in[highway_col]]["length_m"].sum()
+        primary_length    = roads_in[roads_in[highway_col].isin(PRIMARY_HIGHWAY)]["length_m"].sum()
         primary_road_ratio = primary_length / road_length_total if road_length_total > 0 else 0.0
     else:
         primary_road_ratio = 0.0
@@ -142,7 +142,7 @@ def features_for_iris(
 def create_features(
         pois:  gpd.GeoDataFrame,
         roads: gpd.GeoDataFrame,
-        iris:  gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+        iris:  gpd.GeoDataFrame) -> pd.DataFrame:
     """
     Iterate over each IRIS, compute features, accumulate, merge
     """
@@ -161,13 +161,14 @@ def create_features(
     fill_cols = [c for c in features_df.columns if c != "code_iris"]
     iris_features[fill_cols] = iris_features[fill_cols].fillna(0)
 
+    iris_features = iris_features.drop(columns=["geometry"]).copy()
     print(f"OSM features done : {len(iris_features)} IRIS, {iris_features.shape[1]} columns")
     return iris_features
 
 
-def export_features(gdf: gpd.GeoDataFrame, output_path: Path) -> None:
+def export_features(df: pd.DataFrame, output_path: Path) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    gdf.to_file(output_path, driver="GPKG")
+    df.to_parquet(output_path, compression="brotli")
     print(f"OSM features exported to {output_path}")
 
 
