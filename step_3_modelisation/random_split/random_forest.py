@@ -1,35 +1,33 @@
 """
-xgboost.py
+random_forest.py
 
-XGBoost regression for population density prediction
+Random Forest regression for population density prediction
 """
 
 import pandas as pd
 from scipy.stats import randint, uniform
 from pathlib import Path
-from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import mean_absolute_error, r2_score, root_mean_squared_error
 from sklearn.model_selection import RandomizedSearchCV
 
 import sys
 sys.path.append(str(Path(__file__).resolve().parents[1]))
-from step_3_modelisation.data_loader import (
+from step_3_modelisation.random_split.data_loader import (
     load_data, train_val_test_split, INPUT_PATH
 )
-
 RANDOM_STATE = 42
 
 PARAMS_CV = {
-    "max_iter":        randint(200, 800),   
-    "max_depth":       [None, 4, 6, 8, 10],
-    "learning_rate":   uniform(0.01, 0.15),
-    "min_samples_leaf": randint(15, 80),
-    "max_leaf_nodes": randint(20, 60),
-    "l2_regularization": uniform(0.1, 5.0),
-    "max_features": uniform(0.5, 0.5),
+    "n_estimators":     randint(200, 600),
+    "max_depth":        randint(5, 20),
+    "min_samples_split": randint(3, 15),
+    "min_samples_leaf":  randint(5, 20),
+    "max_features": ["sqrt", "log2", 0.5, 0.7],
+    "max_samples": uniform(0.6, 0.35),
 }
 
-OUTPUT_PATH = Path("data/predictions/xgboost/")
+OUTPUT_PATH = Path("data/predictions/random_forest/")
 
 def load_splits() -> tuple[
         pd.DataFrame, 
@@ -48,6 +46,7 @@ def evaluate(model, X: pd.DataFrame, y: pd.Series, split_name: str) -> None :
     print(f"RMSE : {root_mean_squared_error(y, y_pred):.4f}")
     print(f"R2 : {r2_score(y, y_pred):.4f}")
 
+
 def train_best_model(x_train : pd.DataFrame, 
                     x_test : pd.DataFrame,
                     y_train : pd.Series,
@@ -55,10 +54,11 @@ def train_best_model(x_train : pd.DataFrame,
                     params_dict : dict) -> RandomizedSearchCV : 
     """Train RF, search best hyperparameters, evaluate on test set."""
 
-    gb = HistGradientBoostingRegressor(random_state=RANDOM_STATE)
+
+    rf = RandomForestRegressor(random_state = RANDOM_STATE, n_jobs = -1)
     
     rand_search = RandomizedSearchCV(
-        estimator=gb,
+        estimator=rf,
         param_distributions=params_dict,
         n_iter=30,
         cv=5,
@@ -74,11 +74,12 @@ def train_best_model(x_train : pd.DataFrame,
     evaluate(rand_search.best_estimator_, x_test, y_test, "Test")
 
     return rand_search
+ 
 
 def export_predictions(
         x_test : pd.DataFrame,
         y_test : pd.Series,
-        model :  RandomizedSearchCV,
+        model : RandomizedSearchCV,
         output_path : Path) -> None :
     """Exports Random Forest prediction to CSV"""
     output_path.mkdir(parents=True, exist_ok=True)
@@ -88,12 +89,11 @@ def export_predictions(
     df_out["predicted_density"] = y_pred
     df_out["real_density"] = y_test.values
 
-    dest = output_path / "xgb_predictions.csv"
+    dest = output_path / "rf_predictions.csv"
 
     df_out.to_csv(dest, index=False)
 
     print(f"RF predictions exported to {output_path}")
- 
 
 if __name__=="__main__":
     X_train, X_test, y_train, y_test = load_splits()
@@ -103,3 +103,4 @@ if __name__=="__main__":
                              y_test, 
                              PARAMS_CV)
     export_predictions(X_test, y_test, best_model, OUTPUT_PATH)
+

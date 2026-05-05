@@ -53,7 +53,7 @@ TEST_SIZE = 0.3
 def load_data(path : Path) -> pd.DataFrame:
     """Loads the whole dataset with features"""
     if not path.exists():
-        raise FileNotFoundError(f"GeoPackage not found at {path.name}")
+        raise FileNotFoundError(f"Parquet not found at {path.name}")
     print("Loading data ...")
     return pd.read_parquet(path)
     

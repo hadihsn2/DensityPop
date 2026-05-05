@@ -10,8 +10,9 @@ from pathlib import Path
 
 
 SCRIPTS : list[Path] = [
-    Path("step_3_modelisation/random_forest.py"),
-    Path("step_3_modelisation/xgboost.py"),
+    Path("step_3_modelisation/geostrat_split/geostratification.py"),
+    Path("step_3_modelisation/geostrat_split/random_forest.py"),
+    Path("step_3_modelisation/geostrat_split/xgboost.py"),
     #Path("step_3_modelisation/lightgbm.py")
 ]
 

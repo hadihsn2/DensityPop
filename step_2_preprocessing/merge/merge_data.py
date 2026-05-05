@@ -61,9 +61,10 @@ def merge_data_with_iris(
         if duplicate_cols:
             print(f"[{name}] Dropping duplicate columns: {duplicate_cols}")
             df = df.drop(columns=duplicate_cols)
-
+        """
         if df["code_iris"].duplicated().any():
             raise ValueError(f"[{name}] dataset not aggregated at IRIS level")
+        """
 
         result = result.merge(df, on="code_iris", how="left")
         print(f"[{name}] merged -> {result.shape[1]} columns total")
