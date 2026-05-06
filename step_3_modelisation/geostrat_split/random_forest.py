@@ -15,9 +15,8 @@ from sklearn.model_selection import GroupKFold
 import sys
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 """
-from step_3_modelisation.geostrat_split.data_loader import (
-    load_data_with_split, get_split, INPUT_PATH
-)
+from data_loader import load_data_with_split, get_split, INPUT_PATH
+
 RANDOM_STATE = 42
 
 PARAMS_CV = {
@@ -32,7 +31,7 @@ PARAMS_CV = {
 OUTPUT_PATH = Path("data/predictions/random_forest")
 MODE:str="region" # random, region, dep
 
-def load_splits(mode="region"):
+def load_splits(mode: str):
     df = load_data_with_split(INPUT_PATH)
     return get_split(df, mode)
 

@@ -63,7 +63,7 @@ def map_creation(gdf : gpd.GeoDataFrame,
     choropleth = folium.Choropleth(
         geo_data=gdf.to_json(),
         data=gdf,
-        columns=["code_iris", "density_predicted", "real_density", "residue"],   # [key, value]
+        columns=["code_iris", "predicted_density", "real_density", "residue"],   # [key, value]
         key_on="feature.properties.code_iris",   
         fill_color="YlOrRd",
         fill_opacity=0.7,
@@ -75,7 +75,7 @@ def map_creation(gdf : gpd.GeoDataFrame,
     choropleth.add_to(fmap)
 
     folium.GeoJsonTooltip(
-        fields=["code_iris", "density_predicted", "real_density", "residue"],
+        fields=["code_iris", "predicted_density", "real_density", "residue"],
         aliases=["IRIS :", "Predicted population :", "Real population density", "Residues (real-pred)"],
     ).add_to(choropleth.geojson)
 

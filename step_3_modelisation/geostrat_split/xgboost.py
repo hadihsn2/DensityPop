@@ -12,9 +12,7 @@ from sklearn.metrics import mean_absolute_error, r2_score, root_mean_squared_err
 from sklearn.model_selection import RandomizedSearchCV
 from sklearn.model_selection import GroupKFold
 
-from step_3_modelisation.geostrat_split.data_loader import (
-    load_data_with_split, get_split, INPUT_PATH
-)
+from data_loader import load_data_with_split, get_split, INPUT_PATH
 
 RANDOM_STATE = 42
 
@@ -31,7 +29,7 @@ OUTPUT_PATH = Path("data/predictions/xgboost")
 MODE:str="region" # random, region, dep
 
 
-def load_splits(mode="region"):
+def load_splits(mode: str):
     df = load_data_with_split(INPUT_PATH)
     return get_split(df, mode)
 
