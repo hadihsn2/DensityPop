@@ -9,6 +9,7 @@ from typing import List, Tuple
 
 import os
 import numpy as np
+from PIL import Image
 import cv2
 
 ################## Configuration file
@@ -22,9 +23,10 @@ def list_img_names()->List[str]:
     print(f"Length list: {len(os.listdir(path))}")
     return os.listdir(path).copy()
 
+"""
 def images_bbox(dimensions: Tuple)->Tuple:
-    """Returns a bbox around the center point of an image.
-    Dimensions : tuple(height, width)"""
+    """"""Returns a bbox around the center point of an image.
+    Dimensions : tuple(height, width)""""""
     height, width = dimensions
     center_point:Tuple = (width/2, height/2)
     wanted_size:float = config['SVI']['wanted_size']
@@ -34,9 +36,11 @@ def images_bbox(dimensions: Tuple)->Tuple:
                   int(center_point[0]+(wanted_size/2)),
                   ) #(Ymin,Ymax,Xmin,Xmax)
     return bbox
+"""
 
+"""
 def crop_images(names_images:List[str]) -> None:
-    """Crops images to desired size"""
+    """"""Crops images to desired size""""""
     base_input_dir:Path = Path(config['SVI']['input_path'])
     base_output_dir:Path = Path(config['SVI']['resized_path'])
     Path(base_output_dir).mkdir(parents=True, exist_ok=True)
@@ -55,7 +59,25 @@ def crop_images(names_images:List[str]) -> None:
         #print(f"Output path:{base_output_dir / Path(f"{names_images[index]}")}")
         print(f"List of images: {names_images}")
         cv2.imwrite(str(output_dir), image_resized) 
+"""
+def resize_images(names_images:List[str])->None:
+    """Resizes images to desired size"""
+    base_input_dir:Path = Path(config['SVI']['input_path'])
+    base_output_dir:Path = Path(config['SVI']['resized_path'])
+    Path(base_output_dir).mkdir(parents=True, exist_ok=True)
+    for index in range(0,len(names_images)):
+        print(f"Image name:{list_img_names()[index]}")
+        dir_local_image:Path = base_input_dir / Path(f"{names_images[index]}")
+        image:Image.Image|None = Image.open(dir_local_image)
+        if image is None:
+            raise ValueError(f"Unable to load image: {base_input_dir / Path(f"{names_images[index]}")}")
+        image_resized:Image.Image = image.resize((config['SVI']['wanted_size'],
+                                                  config['SVI']['wanted_size']),
+                                                  resample=1)
+        output_dir:Path = base_output_dir / Path(f"{names_images[index]}")
+        image_resized.save(output_dir)
+    print("All images correctly resized !")
 
 if __name__=="__main__":
     list_names:List[str] = list_img_names()
-    crop_images(list_names)
+    resize_images(list_names)
