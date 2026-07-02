@@ -168,7 +168,7 @@ def select_best_image(road_features : List[Dict])->Dict:
             last_year_acquisition = date_from_dict.year
     for index in range(0,len(road_features)):
         date_from_dict:datetime = datetime.fromisoformat(road_features[index]["properties"]["updated"])
-        if date_from_dict == last_year_acquisition:
+        if date_from_dict.year == last_year_acquisition:
             best_image.append(road_features[index])
         else :
             continue
@@ -181,6 +181,7 @@ def image_intersecting_with_buffer(road:gpd.GeoDataFrame, features:List[Dict])->
         image_point:Point = Point(features[id]["geometry"]["coordinates"][0],
                                   features[id]["geometry"]["coordinates"][1])
         intersection:bool = road.contains(other=image_point, align=True).iloc[0]
+        #print("Intersection ok?", intersection)
         if intersection:
             list_dict.append(features[id])
         else:
@@ -206,7 +207,7 @@ def road_contains_svi(road:gpd.GeoDataFrame, limit:float) -> bool:
             print("There are images for this road!!!\n")
             return True
         else :
-            print("There are NO images for this road...\n")
+            print("NO images for this road...\n")
             return False 
     except Exception as exc:
         print(f"[API ERR] {exc}")
@@ -214,7 +215,7 @@ def road_contains_svi(road:gpd.GeoDataFrame, limit:float) -> bool:
 
 def weight_roads(roads:gpd.GeoDataFrame)-> pd.Series:
     """Gives weights to roads"""
-    print("Weights applied to each road in the IRIS unit")
+    #print("Weights applied to each road in the IRIS unit")
     return roads["length"] / roads["length"].sum()
 
 def roads_with_svi(grouped_iris : gpd.GeoDataFrame, 
@@ -282,25 +283,29 @@ def roads_with_svi(grouped_iris : gpd.GeoDataFrame,
     print("Found all wanted roads in IRIS units") 
     return roads_with_svi
 
-def write_metadata(roads_with_images:Dict, id_iris:str, nb_acquisition:int)->None:
+def write_mdata(roads_features:List[List[Dict]])->None:
     """Write json metadata"""
-    output_dir:str = f"{config['API']['output_dir']}/{config['API']['dir_metadata']}"+f"/iris:{id_iris}_initial_index:{nb_acquisition}.json"
-    output_path:Path = Path(output_dir)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(output_dir, "w") as file:
-            json.dump(roads_with_images,file,indent=4)
-    print(f"Json:{nb_acquisition}, correctly wrote for IRIS:{id_iris}\n\n")
+    for id_lev_0 in range(0,len(roads_features)):
+        for id_lev_1 in range(0,len(roads_features[id_lev_0])):
+            id_iris = roads_features[id_lev_0][id_lev_1]["id_iris"]
+            output_dir:str = f"{config['API']['output_dir']}/{config['API']['dir_metadata']}"+f"/iris:{id_iris}_initial_index:{id_lev_1}.json"
+            output_path:Path = Path(output_dir)
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(output_dir, "w") as file:
+                json.dump(roads_features[id_lev_0][id_lev_1],file,indent=4)
+            print(f"Json:{id_lev_1}, correctly wrote for IRIS:{id_iris}\n\n")
 
-def iris_engouh_images(features_per_iris: List[List[Dict]])-> List[List[Dict]]:
+def iris_enough_images(features_per_iris: List[List[Dict]])-> List[List[Dict]]:
     """Exclude iris not having enough images"""
-    list_index_exclude:List[List[Dict]] = []
+    list_exclude:List[List[Dict]] = []
     nb_images_to_have:int = config['API']['nb_images_per_iris']
     for id in range(len(features_per_iris)):
         if not len(features_per_iris[id]) == nb_images_to_have:
-            list_index_exclude.append(features_per_iris[id])
+            list_exclude.append(features_per_iris[id])
         else:
             continue
-    return list(filter(lambda x: x not in list_index_exclude, features_per_iris))
+    print("IRIS without enough images are excluded")
+    return list(filter(lambda x: x not in list_exclude, features_per_iris))
 
 def search_images(roads:List[gpd.GeoDataFrame], limit:float) -> List[List[Dict]]:
     """Searchs images for a specific road"""
@@ -309,10 +314,17 @@ def search_images(roads:List[gpd.GeoDataFrame], limit:float) -> List[List[Dict]]
     same_list:bool = False
     for index in range(0,len(roads)):
         road : gpd.GeoDataFrame = roads[index].copy().reset_index(drop=True)
-        if iris_id == str(road["nb_iris"].iloc[0]):
+        print("Initial IRIS",iris_id)
+        print("Actual IRIS", str(road["nb_iris"].iloc[0]))
+        if index == 0:
+            iris_id = str(road["nb_iris"].iloc[0])
+        elif iris_id == str(road["nb_iris"].iloc[0]):
             same_list = True
+            print("Same IRIS")
         else:
             same_list = False
+            iris_id = str(road["nb_iris"].iloc[0])
+            print("Not same IRIS")
         url = f"{config['API']['api_base_url']}/search"
         params={
             "bbox" : bbox_right_format(road),
@@ -332,19 +344,21 @@ def search_images(roads:List[gpd.GeoDataFrame], limit:float) -> List[List[Dict]]
             feature_of_interest["id_iris"] = str(road["nb_iris"].iloc[0]) 
             if len(final_features)==0:
                 final_features.append([feature_of_interest])
+                print("1st feature correctly added to a new list !\n\n")
                 continue
             elif same_list:
                 final_features[len(final_features)-1].append(feature_of_interest)
+                print("Feature correctly added to previous list !\n\n")
                 continue
             else:
                 final_features.append([feature_of_interest])
+                print("New feature correctly added to list !\n\n")
                 continue
-            #print("Final features", final_features)
-            #write_metadata(feature_of_interest,road["nb_iris"].iloc[0],road["initial_index"].iloc[0])
         except Exception as exc:
             print(f"[API ERR] {exc}")
             return []
-    final_features = iris_engouh_images(final_features).copy()
+    final_features = iris_enough_images(final_features).copy()
+    #write_mdata(final_features)
     return final_features
 
 def image_downloader(list_images:List[List[Dict]])->None:
@@ -358,7 +372,7 @@ def image_downloader(list_images:List[List[Dict]])->None:
     for id_lev_0 in range(0,len(list_images)):
         for id_lev_1 in range(0,len(list_images[id_lev_0])):
             complete_url:str = base_url + f"{list_images[id_lev_0][id_lev_1]["id"]}/"+f"{config['API']['image_quality']}.jpg"
-            img_path:str = base_img_dir + f"/iris:{list_images[id_lev_0][id_lev_1]["id_iris"]}_nb_acquisition:{id_lev_1}.jpg"
+            img_path:str = base_img_dir + f"/iris:{list_images[id_lev_0][id_lev_1]["id_iris"]}_acquisition:{id_lev_1}.jpg"
             try:
                 respo = session.get(url=complete_url,
                                     timeout=config['API']['api_retry_max_attempts'], 
@@ -374,6 +388,9 @@ def image_downloader(list_images:List[List[Dict]])->None:
             except Exception as exc:
                 print(f"{exc}")
                 return
+            continue
+        continue
+
 
 """
 garder la meme session requests : écrire des cookies, accélérer le traitement

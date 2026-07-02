@@ -53,6 +53,7 @@ API :
   # Logs
   verbrose: True
   crs : 4326
+  write_metadata : False
 
 SVI:
   input_path : data/raw/svi/personal/images
