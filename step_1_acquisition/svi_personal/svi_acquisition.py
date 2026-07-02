@@ -22,6 +22,7 @@ from zoneinfo import ZoneInfo
 
 ################## Configuration file
 import yaml
+# Read config file
 with open("config/svi_config.yaml", "r") as file:
     config = yaml.safe_load(file)
 #json_config = json.dumps(config, indent=4)
@@ -41,6 +42,16 @@ def load_iris() -> gpd.GeoDataFrame :
     dataframe = dataframe.reset_index(drop=True)
     return dataframe
 
+def load_urban_unity_of_interest()->gpd.GeoDataFrame:
+    """Loads urban unity zones of interest, selected from a diffrent study"""
+    path = Path(config['INPUT_PATHS']['uu']['path'])
+    if not path.exists():
+        raise FileNotFoundError(f"File not found at {path}")
+    df = gpd.read_file(path, columns=config['INPUT_PATHS']['uu']['columns'])
+    df = df[df["select"]==1].reset_index(drop=True)
+
+    return df
+
 def load_dico()-> pd.DataFrame:
     """Loads the translation sheet from Orange to IRIS ids"""
     path : Path = Path(config['INPUT_PATHS']['orange_dico']['path'])
@@ -57,20 +68,34 @@ def load_dico()-> pd.DataFrame:
     dataframe = dataframe.reset_index(drop=True)
     return dataframe
 
-def iris_filter(dep_number:int, iris:gpd.GeoDataFrame, dico:pd.DataFrame) -> gpd.GeoDataFrame:
+def iris_filter(iris:gpd.GeoDataFrame, zone_of_interest:gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     """Selects only grouped iris included in the departments of the configuration file"""
-    if dep_number < 10 :
-        value = str(dep_number).zfill(2)
-    else :
-        value = str(dep_number)
-    insee_of_interest = []
-    for index in range(0, len(dico["INSEE_COM"])):
-        if dico["INSEE_COM"][index][0:2]==value:
-            insee_of_interest.append(dico.loc[index]["Lev3_NE_ID"])
-    iris_filtered = iris[iris["NE_ID"].astype(str).isin(insee_of_interest)]
-    print("IRIS correctly filtered!")
-    return iris_filtered
+    # Same CRS
+    iris = iris.to_crs(config['CRS'])
+    zone_of_interest = zone_of_interest.to_crs(config['CRS'])
+    # Correcting geometries
+    invalid_iris:pd.Series = ~iris.geometry.is_valid
+    iris.loc[invalid_iris,"geometry"] =iris.loc[invalid_iris].buffer(0)
+    invalid_uu:pd.Series = ~zone_of_interest.geometry.is_valid
+    zone_of_interest.loc[invalid_uu,"geometry"] =zone_of_interest.loc[invalid_uu].buffer(0)
+    # Clip to zones of interest
+    iris_to_keep:gpd.GeoDataFrame = gpd.clip(iris, zone_of_interest, keep_geom_type=True) 
+    iris_to_keep = iris_to_keep[iris_to_keep.geometry.type == "Polygon"]
+    initial_ids:List[int] = iris_to_keep.index.tolist().copy()
+    #iris_to_keep.to_file("test_clip_iris_uu.gpkg", driver="GPKG")
+    print("IRIS filtered correctly!")
+    return iris[iris.index.isin(initial_ids)].reset_index(drop=True)
 
+def translate_orange_codes_to_insee(geodata:gpd.GeoDataFrame, dico:pd.DataFrame)->list[str]:
+    """Returns a list of departments"""
+    df_ids:pd.Series = geodata["NE_ID"]
+    insee_of_interest:List[str] = []
+    for id in range(len(df_ids)):
+        sub_df:pd.Series = dico[dico["Lev3_NE_ID"]==df_ids.iloc[id]].reset_index(drop=True)
+        for sub_id in range(len(sub_df)):
+            insee_of_interest.append(sub_df["INSEE_COM"][sub_id][0:2])
+    return list(set(insee_of_interest)) # Takes unique values
+                
 # ROADS
 def correct_path(number : int) -> Path:
     """Creates a correct path"""
@@ -134,16 +159,33 @@ def select_best_image(road_features : List[Dict])->Dict:
         return road_features[0] 
     roll_camera:List[float] = []
     pitch_camera:List[float] = []
-    best_image:Dict = {}
-    date_last_update:datetime = datetime(2000,1,1, 23, 33, 10,tzinfo=ZoneInfo('Asia/Kolkata')) 
+    best_image:List[Dict] = []
+    last_year_acquisition:int = 0
+    #date_last_update:datetime = datetime(2000,1,1, 23, 33, 10,tzinfo=ZoneInfo('Asia/Kolkata')) 
     for index in range(0,len(road_features)):
         date_from_dict:datetime = datetime.fromisoformat(road_features[index]["properties"]["updated"])
-        if date_from_dict > date_last_update:
-            best_image = road_features[index].copy()
-            date_last_update = date_from_dict
+        if date_from_dict.year > last_year_acquisition:
+            last_year_acquisition = date_from_dict.year
+    for index in range(0,len(road_features)):
+        date_from_dict:datetime = datetime.fromisoformat(road_features[index]["properties"]["updated"])
+        if date_from_dict == last_year_acquisition:
+            best_image.append(road_features[index])
         else :
             continue
-    return best_image
+    return random.sample(best_image, 1)[0] # Take the first element = recent image picked randomly
+
+def image_intersecting_with_buffer(road:gpd.GeoDataFrame, features:List[Dict])->List[Dict]:
+    """Returns list of images ids intersecting road buffer"""
+    list_dict:List[Dict] = []
+    for id in range(len(features)):
+        image_point:Point = Point(features[id]["geometry"]["coordinates"][0],
+                                  features[id]["geometry"]["coordinates"][1])
+        intersection:bool = road.contains(other=image_point, align=True).iloc[0]
+        if intersection:
+            list_dict.append(features[id])
+        else:
+            continue
+    return list_dict
 
 def road_contains_svi(road:gpd.GeoDataFrame, limit:float) -> bool:
     """Returns True if the road contains a least 1 image, False in the other case"""
@@ -160,7 +202,7 @@ def road_contains_svi(road:gpd.GeoDataFrame, limit:float) -> bool:
         data = resp.json()
         features:List[Dict] = data.get("features", [])
         #print("Features", features)
-        if len(features)>=1:
+        if len(image_intersecting_with_buffer(road, features))>=1:
             print("There are images for this road!!!\n")
             return True
         else :
@@ -177,7 +219,7 @@ def weight_roads(roads:gpd.GeoDataFrame)-> pd.Series:
 
 def roads_with_svi(grouped_iris : gpd.GeoDataFrame, 
                     roads_with_buffer : gpd.GeoDataFrame) -> List[gpd.GeoDataFrame]:
-    """Returns the most interesting routes containing SVI in an IRIS"""
+    """Returns the most interesting roads containing SVI in an IRIS"""
     ### Variables
     nb_images_per_iris:int = config['API']['nb_images_per_iris'] # The objective is to have x images per iris
     if nb_images_per_iris <=0 or nb_images_per_iris is None:
@@ -249,11 +291,28 @@ def write_metadata(roads_with_images:Dict, id_iris:str, nb_acquisition:int)->Non
             json.dump(roads_with_images,file,indent=4)
     print(f"Json:{nb_acquisition}, correctly wrote for IRIS:{id_iris}\n\n")
 
-def search_images(roads:List[gpd.GeoDataFrame], limit:float) -> List[Dict]:
+def iris_engouh_images(features_per_iris: List[List[Dict]])-> List[List[Dict]]:
+    """Exclude iris not having enough images"""
+    list_index_exclude:List[List[Dict]] = []
+    nb_images_to_have:int = config['API']['nb_images_per_iris']
+    for id in range(len(features_per_iris)):
+        if not len(features_per_iris[id]) == nb_images_to_have:
+            list_index_exclude.append(features_per_iris[id])
+        else:
+            continue
+    return list(filter(lambda x: x not in list_index_exclude, features_per_iris))
+
+def search_images(roads:List[gpd.GeoDataFrame], limit:float) -> List[List[Dict]]:
     """Searchs images for a specific road"""
-    final_features:List[Dict] = []
+    final_features:List[List[Dict]] = []
+    iris_id:str = ""
+    same_list:bool = False
     for index in range(0,len(roads)):
         road : gpd.GeoDataFrame = roads[index].copy().reset_index(drop=True)
+        if iris_id == str(road["nb_iris"].iloc[0]):
+            same_list = True
+        else:
+            same_list = False
         url = f"{config['API']['api_base_url']}/search"
         params={
             "bbox" : bbox_right_format(road),
@@ -263,22 +322,32 @@ def search_images(roads:List[gpd.GeoDataFrame], limit:float) -> List[Dict]:
             resp = get_function(url=url, params=params)
             data = resp.json()
             features:List[Dict] = data.get("features", [])
+            features_intersecting_buffer:List[Dict] = image_intersecting_with_buffer(road, features)
             #print("Length features", len(features))
             #print("Features", features)
-            feature_of_interest:Dict = select_best_image(features)
+            feature_of_interest:Dict = select_best_image(features_intersecting_buffer)
             #print("Feature of interest", feature_of_interest)
             # Adding initial_index and nb_iris to dict
             feature_of_interest["initial_index"] = str(road["initial_index"].iloc[0])
             feature_of_interest["id_iris"] = str(road["nb_iris"].iloc[0]) 
-            final_features.append(feature_of_interest)
+            if len(final_features)==0:
+                final_features.append([feature_of_interest])
+                continue
+            elif same_list:
+                final_features[len(final_features)-1].append(feature_of_interest)
+                continue
+            else:
+                final_features.append([feature_of_interest])
+                continue
             #print("Final features", final_features)
-            write_metadata(feature_of_interest,road["nb_iris"].iloc[0],road["initial_index"].iloc[0])
+            #write_metadata(feature_of_interest,road["nb_iris"].iloc[0],road["initial_index"].iloc[0])
         except Exception as exc:
             print(f"[API ERR] {exc}")
             return []
+    final_features = iris_engouh_images(final_features).copy()
     return final_features
 
-def image_downloader(list_images:List[Dict])->None:
+def image_downloader(list_images:List[List[Dict]])->None:
     """Downloads selected images"""
     # Variables
     session = requests.Session()
@@ -286,56 +355,47 @@ def image_downloader(list_images:List[Dict])->None:
     base_img_path:Path = Path(base_img_dir)
     base_img_path.mkdir(parents=True, exist_ok=True)
     base_url:str = f"{config['API']['api_base_url']}/pictures/"
-    for index in range(0,len(list_images)):
-        complete_url:str = base_url + f"{list_images[index]["id"]}/"+f"{config['API']['image_quality']}.jpg"
-        img_path:str = base_img_dir + f"/iris:{list_images[index]["id_iris"]}_initial_index:{list_images[index]["initial_index"]}.jpg"
-        try:
-            respo = session.get(url=complete_url,
-                                 timeout=config['API']['api_retry_max_attempts'], 
-                                 stream=True)
-            #print("Image download status:", respo.status_code)
-            if respo.status_code != 200:
-                print(f"[HTTP {respo.status_code}] {list_images[index]["id"]}…")
-                continue
-            with open(img_path, "wb") as f:
-                for chunk in respo.iter_content(chunk_size=16_384):
-                    f.write(chunk)
-                    print(f"Image:{index} correctly downloaded!")
-        except Exception as exc:
-            print(f"{exc}")
-            return
+    for id_lev_0 in range(0,len(list_images)):
+        for id_lev_1 in range(0,len(list_images[id_lev_0])):
+            complete_url:str = base_url + f"{list_images[id_lev_0][id_lev_1]["id"]}/"+f"{config['API']['image_quality']}.jpg"
+            img_path:str = base_img_dir + f"/iris:{list_images[id_lev_0][id_lev_1]["id_iris"]}_nb_acquisition:{id_lev_1}.jpg"
+            try:
+                respo = session.get(url=complete_url,
+                                    timeout=config['API']['api_retry_max_attempts'], 
+                                    stream=True)
+                #print("Image download status:", respo.status_code)
+                if respo.status_code != 200:
+                    print(f"[HTTP {respo.status_code}] {list_images[id_lev_0][id_lev_1]["id"]}…")
+                    continue
+                with open(img_path, "wb") as f:
+                    for chunk in respo.iter_content(chunk_size=16_384):
+                        f.write(chunk)
+                        print(f"Image:{id_lev_1} correctly downloaded!")
+            except Exception as exc:
+                print(f"{exc}")
+                return
 
 """
-#REVOIR nb_acquisition : il doit prendre en compte le nb d'images par iris
-#EXCLUSION DES ROUTES DEJA DECTECTEES DANS roads_with_svi INCORRECT -> voir fonction pandas.drop
-#PRENDRE EN COMPTE S'IL YA PAS ASSEZ D'IMAGES DANS UN IRIS, COMMENT GéRER?
-Plan
-#Sélectionner des routes aléatoirement et voir si elles contiennent des SVI
-#Si oui, stocker ces routes dans une liste
-#à partir d'une géométrie donner le bbox
-#Ecrire les metadata pour ces routes en local
-#Télécharger 8 images par IRIS
-
 garder la meme session requests : écrire des cookies, accélérer le traitement
-voir si je peux faire des boucles par nb_images_per_iris pour avoir id=1,2,3... au lieu de initial_index
 """
-
-
 
 if __name__=="__main__":
-    iris = load_iris()
-    dico = load_dico()
+    iris:gpd.GeoDataFrame = load_iris()
+    dico:pd.DataFrame = load_dico()
+    zone_interest:gpd.GeoDataFrame = load_urban_unity_of_interest()
+    iris_filtered:gpd.GeoDataFrame = iris_filter(iris, zone_interest)
+    iris_filtered = api_right_crs(iris_filtered).copy()
+    #iris_filtered=iris_filtered.iloc[:3,]
+    dep_of_interest:List[str] = translate_orange_codes_to_insee(iris_filtered,dico)
+    # write new dep in yaml
     for n in config['DEPARTMENT']:
-        iris_filtered = iris_filter(dep_number=n, iris=iris, dico=dico)
-        iris_filtered = api_right_crs(iris_filtered).copy()
-        #iris_filtered=iris_filtered.iloc[:3,]
         if n < 1 or n > 95 or not n : 
             raise ValueError("You should select a correct french department number between [1,95]")
         roads:gpd.GeoDataFrame = load_roads(path=correct_path(number=n))
         roads_with_buffer:gpd.GeoDataFrame = roads_buffer(distance=config['INPUT_PATHS']['roads']['buffer'],geodata=roads)
         roads_with_buffer = api_right_crs(roads_with_buffer).copy()
         available_roads_per_iris:List[gpd.GeoDataFrame] = roads_with_svi(iris_filtered,roads_with_buffer)
-        available_images_per_iris:List[Dict] = search_images(roads=available_roads_per_iris,limit=config['API']['api_search_factor'])
+        available_images_per_iris:List[List[Dict]] = search_images(roads=available_roads_per_iris,limit=config['API']['api_search_factor'])
         image_downloader(available_images_per_iris)
         
     
