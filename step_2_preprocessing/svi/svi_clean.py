@@ -3,9 +3,8 @@ svi_clean.py
 
 Script processes downloaded Street View Images
 """
-from typing import List, Tuple
+from typing import List
 from pathlib import Path
-from typing import List, Tuple
 
 import os
 import numpy as np

@@ -6,4 +6,10 @@ py7zr
 openpyxl
 folium>=0.12
 shapely
+numpy
+scipy
+seaborn
+tzdata
+opencv-python
+PIL
 ...

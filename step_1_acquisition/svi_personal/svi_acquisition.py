@@ -7,18 +7,16 @@ from typing import List, Tuple, Dict
 import json
 import random
 import time
-from dataclasses import dataclass, asdict, field
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List
 
 import geopandas as gpd
 import pandas as pd
 import pyproj
 import requests
 import shapely
-from shapely.geometry import Point, Polygon, LineString
-from zoneinfo import ZoneInfo
+from shapely.geometry import Point
 
 ################## Configuration file
 import yaml
