@@ -32,7 +32,7 @@ INPUT_PATHS:
     key_word : Pop_ActiviteHab_Level3 # The mean of people per day over the last 14days for a whole week 
     columns : ["Type", "ZoneActiviteHab", "Volume"]
     visitors : False
-    output_dir : data/raw/svi/vit_step/orange_per_zone.csv
+    output_dir : data/raw/svi/dl_step/orange_per_zone.csv
 API :
   # Sample
   radius_bbox : 10 # the radius from a point for bbox
@@ -67,4 +67,11 @@ SVI:
   visitors : False # visitors : type 1
   mode : train # or test
 
-
+DL:
+  dl_path : data/raw/svi/dl_step
+  csv_path : data/raw/svi/dl_step/tabular_data.csv
+  mode : train # or test
+  stats : data/raw/svi/dl_step/stats
+  random_state : True
+  test_size : 0.2
+  batch_size: 32
