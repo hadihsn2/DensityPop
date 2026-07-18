@@ -1,8 +1,9 @@
 ---
-DEPARTMENT: ['95', '53', '84', '50', '06', '93', '25', '45', '52', '27', '22', '39', '21', '82',
-  '64', '63', '16', '13', '59', '92', '51', '34', '44', '75', '78', '14', '73', '33',
-  '38', '76', '77', '67', '80', '30', 2A, '55', '35', '49', '85', '91', '88', '56',
-  '89', '94', '69', '01'] # 2A : Corse
+DEPARTMENT: [96]
+#[95, 53, 84, 50, 06, 93, 25, 45, 52, 27, 22, 39, 21, 82,
+#  64, 63, 16, 13, 59, 92, 51, 34, 44, 75, 78, 14, 73, 33,
+#  38, 76, 77, 67, 80, 30, 96, 55, 35, 49, 85, 91, 88, 56,
+#  89, 94, 69, 01] # 96 == 2A == R94(Topo documentation) : Corse
 
     # [ 1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15, 16, 17,
     #   18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
@@ -26,13 +27,14 @@ INPUT_PATHS:
     path : data/raw/orange/BD_OrangeFluxVision_mars2025/BD_OrangeFluxVision_mars2025/Documentation_17478694/Level_3_IrisRegroupes_epsg4326.geojson
   orange_dico : 
     path : data/raw/orange/BD_OrangeFluxVision_mars2025/BD_OrangeFluxVision_mars2025/Documentation_17478694/Dico_Iris2021_Lev1_2_3_original_retreat_jb.xlsx
-    columns : ["Lev3_NE_ID"] # "INSEE_COM"
+    columns : ["Lev3_NE_ID", "INSEE_COM"] # Other columns 
   orange_data :
     path : data/raw/orange/BD_OrangeFluxVision_mars2025/BD_OrangeFluxVision_mars2025/Dataset Population_10157184
     key_word : Pop_ActiviteHab_Level3 # The mean of people per day over the last 14days for a whole week 
     columns : ["Type", "ZoneActiviteHab", "Volume"]
     visitors : False
     output_dir : data/raw/svi/dl_step/orange_per_zone.csv
+
 API :
   # Sample
   radius_bbox : 10 # the radius from a point for bbox
@@ -51,7 +53,7 @@ API :
   image_quality : "sd"   # "thumb" 256px | "sd" 1024px | "hd" 2048px
 
   # Output
-  output_dir: "data/raw/svi/acquisition_step"
+  output_dir: "data/raw/svi/dl_step"
   dir_images: "images"
   dir_metadata: "metadata"
   file_index: "index.json"

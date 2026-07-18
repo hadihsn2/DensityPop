@@ -13,9 +13,7 @@ from typing import Dict, List
 
 import geopandas as gpd
 import pandas as pd
-import pyproj
 import requests
-import shapely
 from shapely.geometry import Point
 
 ################## Configuration file
@@ -99,9 +97,14 @@ def correct_path(number : int) -> Path:
     """Creates a correct path"""
     if number < 10 :
         value = str(number).zfill(2)
+        output_path:Path = Path(config['INPUT_PATHS']['roads']['path']) / f"topo_D0{value}/BDTOPO_3-5_TOUSTHEMES_GPKG_LAMB93_D0{value}_2025-12-15/BDTOPO/1_DONNEES_LIVRAISON_2025-12-00078/BDT_3-5_GPKG_LAMB93_D0{value}_ED2025-12-15/BDT_3-5_GPKG_LAMB93_D0{value}-ED2025-12-15.gpkg"
+    elif number == 96:
+        value = "R94"
+        output_path:Path = Path(config['INPUT_PATHS']['roads']['path']) / f"topo_{value}/BDTOPO_3-5_TOUSTHEMES_GPKG_LAMB93_{value}_2025-12-15/BDTOPO/1_DONNEES_LIVRAISON_2025-12-00079/BDT_3-5_GPKG_LAMB93_{value}_ED2025-12-15/BDT_3-5_GPKG_LAMB93_{value}-ED2025-12-15.gpkg"
     else :
         value = str(number)
-    return Path(config['INPUT_PATHS']['roads']['path']) / f"topo_D0{value}/BDTOPO_3-5_TOUSTHEMES_GPKG_LAMB93_D0{value}_2025-12-15/BDTOPO/1_DONNEES_LIVRAISON_2025-12-00078/BDT_3-5_GPKG_LAMB93_D0{value}_ED2025-12-15/BDT_3-5_GPKG_LAMB93_D0{value}-ED2025-12-15.gpkg"
+        output_path:Path = Path(config['INPUT_PATHS']['roads']['path']) / f"topo_D0{value}/BDTOPO_3-5_TOUSTHEMES_GPKG_LAMB93_D0{value}_2025-12-15/BDTOPO/1_DONNEES_LIVRAISON_2025-12-00078/BDT_3-5_GPKG_LAMB93_D0{value}_ED2025-12-15/BDT_3-5_GPKG_LAMB93_D0{value}-ED2025-12-15.gpkg"
+    return output_path
 
 def load_roads(path: Path) -> gpd.GeoDataFrame:
     """Reads file containing roads for one department"""
@@ -278,6 +281,7 @@ def roads_with_svi(grouped_iris : gpd.GeoDataFrame,
                 nb_roads_containing_images +=1
                 images_still_to_find -=1
                 roads_with_svi.append(selected_roads.iloc[[id]])
+                blacklist_index_to_exclude.append(selected_roads["initial_index"].iloc[id])
     print("Found all wanted roads in IRIS units") 
     return roads_with_svi
 
@@ -286,7 +290,7 @@ def write_mdata(roads_features:List[List[Dict]])->None:
     for id_lev_0 in range(0,len(roads_features)):
         for id_lev_1 in range(0,len(roads_features[id_lev_0])):
             id_iris = roads_features[id_lev_0][id_lev_1]["id_iris"]
-            output_dir:str = f"{config['API']['output_dir']}/{config['API']['dir_metadata']}"+f"/iris:{id_iris}_initial_index:{id_lev_1}.json"
+            output_dir:str = f"{config['API']['output_dir']}/{config['API']['dir_metadata']}"+f"/iris_{id_iris}/" + f"{id_lev_1}.json"
             output_path:Path = Path(output_dir)
             output_path.parent.mkdir(parents=True, exist_ok=True)
             with open(output_dir, "w") as file:
@@ -363,21 +367,22 @@ def image_downloader(list_images:List[List[Dict]])->None:
     """Downloads selected images"""
     # Variables
     session = requests.Session()
-    base_img_dir:str = f"{config['API']['output_dir']}/{config['API']['dir_images']}"
+    base_img_dir:str = f"{config['API']['output_dir']}"
     base_img_path:Path = Path(base_img_dir)
     base_img_path.mkdir(parents=True, exist_ok=True)
     base_url:str = f"{config['API']['api_base_url']}/pictures/"
     for id_lev_0 in range(0,len(list_images)):
         for id_lev_1 in range(0,len(list_images[id_lev_0])):
-            complete_url:str = base_url + f"{list_images[id_lev_0][id_lev_1]["id"]}/"+f"{config['API']['image_quality']}.jpg"
-            img_path:str = base_img_dir + f"/iris:{list_images[id_lev_0][id_lev_1]["id_iris"]}_acquisition:{id_lev_1}.jpg"
+            complete_url:str = base_url + f"{list_images[id_lev_0][id_lev_1]['id']}/" + f"{config['API']['image_quality']}.jpg"
+            img_path:str = base_img_dir + f"/iris_{list_images[id_lev_0][id_lev_1]['id_iris']}/" + f"{id_lev_1}.jpg"
+            Path(img_path).parent.mkdir(parents=True, exist_ok=True)
             try:
                 respo = session.get(url=complete_url,
                                     timeout=config['API']['api_retry_max_attempts'], 
                                     stream=True)
                 #print("Image download status:", respo.status_code)
                 if respo.status_code != 200:
-                    print(f"[HTTP {respo.status_code}] {list_images[id_lev_0][id_lev_1]["id"]}…")
+                    print(f"[HTTP {respo.status_code}] {list_images[id_lev_0][id_lev_1]['id']}…")
                     continue
                 with open(img_path, "wb") as f:
                     for chunk in respo.iter_content(chunk_size=16_384):
@@ -390,10 +395,6 @@ def image_downloader(list_images:List[List[Dict]])->None:
         continue
 
 
-"""
-garder la meme session requests : écrire des cookies, accélérer le traitement
-"""
-
 if __name__=="__main__":
     iris:gpd.GeoDataFrame = load_iris()
     dico:pd.DataFrame = load_dico()
@@ -404,8 +405,8 @@ if __name__=="__main__":
     dep_of_interest:List[str] = translate_orange_codes_to_insee(iris_filtered,dico)
     # write new dep in yaml
     for n in config['DEPARTMENT']:
-        if n < 1 or n > 95 or not n : 
-            raise ValueError("You should select a correct french department number between [1,95]")
+        if int(n) < 1 or int(n) > 96 : 
+            raise ValueError("You should select a correct french department number between [1,96]")
         roads:gpd.GeoDataFrame = load_roads(path=correct_path(number=n))
         roads_with_buffer:gpd.GeoDataFrame = roads_buffer(distance=config['INPUT_PATHS']['roads']['buffer'],geodata=roads)
         roads_with_buffer = api_right_crs(roads_with_buffer).copy()

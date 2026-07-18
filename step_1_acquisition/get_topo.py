@@ -14,10 +14,14 @@ OUTPUT_PATH = Path("data/raw/topo")
 
 def creating_url(number:int) -> str :
     """Creates a string path for bd_topo dowloading files"""
-    if number<1 or number>95:
+    if number<1 or number>96:
         raise ValueError(f"{number} : this number is outside Metropolitan France")
-    dep_str = str(number).zfill(2)
-    filename = f"BDTOPO_3-5_TOUSTHEMES_GPKG_LAMB93_D0{dep_str}_2025-12-15.7z"
+    elif number == 96:
+        dep_str = "R94"
+        filename = f"BDTOPO_3-5_TOUSTHEMES_GPKG_LAMB93_{dep_str}_2025-12-15.7z"
+    else : 
+        dep_str = str(number).zfill(2)
+        filename = f"BDTOPO_3-5_TOUSTHEMES_GPKG_LAMB93_D0{dep_str}_2025-12-15.7z"
     return f"{BASE_URL}/{filename}"
 
 def download_topo(output_path: Path) -> None:
@@ -25,9 +29,12 @@ def download_topo(output_path: Path) -> None:
     output_path.mkdir(parents=True, exist_ok=True)
 
     for n in DEPARTEMENTS:
-        dep_str = str(n).zfill(2)
-        dest    = output_path / f"bd_topo_D0{dep_str}.7z"
-
+        if n<96:
+            dep_str = str(n).zfill(2)
+            dest = output_path / f"topo_D0{dep_str}.7z"
+        else: 
+            dep_str = "R94"
+            dest = output_path / f"topo_{dep_str}.7z"
         if dest.exists():
             print(f"[{dep_str}] Already on disk, skipping")
             continue
