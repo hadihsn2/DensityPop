@@ -169,8 +169,7 @@ def train_model(model:PopulationDensityModel,
         print(f"R2={r2:.4f}")
         if val_loss < best_val_loss:   
             best_val_loss = val_loss
-            torch.save(model.state_dict(),"best_model.pt")
-        
+            torch.save(model.state_dict(),config['DL']['best_model_output'])        
 
 if __name__=="__main__":
     train_tabular_data,test_tabular_data = load_split_data()

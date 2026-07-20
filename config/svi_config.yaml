@@ -1,5 +1,6 @@
 ---
-DEPARTMENT: [96]
+DEPARTMENT: [51, 52, 55, 67]
+
 #[95, 53, 84, 50, 06, 93, 25, 45, 52, 27, 22, 39, 21, 82,
 #  64, 63, 16, 13, 59, 92, 51, 34, 44, 75, 78, 14, 73, 33,
 #  38, 76, 77, 67, 80, 30, 96, 55, 35, 49, 85, 91, 88, 56,
@@ -11,6 +12,8 @@ DEPARTMENT: [96]
     #   52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68,
     #   69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85,
     #   86, 87, 88, 89, 90, 91, 92, 93, 94, 95]
+
+# dep faits [96]
 
 CRS : 2154
 
@@ -44,7 +47,7 @@ API :
   # API configuration
   api_base_url : https://api.panoramax.xyz/api
   api_timeout_seconds : 30
-  api_retry_max_attempts : 3
+  api_retry_max_attempts : 6
   api_retry_delay_seconds : 2.0
   api_delay_between_dl : 0.3    # pause between 2 requests
   api_search_factor : 10     # on demande NB_IMAGES × ce facteur à l'API
@@ -77,3 +80,4 @@ DL:
   random_state : True
   test_size : 0.2
   batch_size: 32
+  best_model_output: data/raw/svi/dl_step/stats/best_model.pt

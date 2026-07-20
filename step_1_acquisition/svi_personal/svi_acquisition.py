@@ -23,6 +23,15 @@ with open("config/svi_config.yaml", "r") as file:
     config = yaml.safe_load(file)
 #json_config = json.dumps(config, indent=4)
 
+################## API
+# Research session
+SEARCH_SESSION:requests.Session = requests.Session()
+SEARCH_SESSION.headers.update({"User-Agent": "SVI_acquisition"})
+
+# Download session
+DOWNLOAD_SESSION:requests.Session = requests.Session()
+DOWNLOAD_SESSION.headers.update({"User-Agent": "SVI_acquisition"})
+
 ################## Script 
 # CRS
 def api_right_crs(geodata : gpd.GeoDataFrame)->gpd.GeoDataFrame:
@@ -128,16 +137,17 @@ def create_output_path(wanted_path:str):
     return
 
 def get_function(url: str, **kwargs) -> requests.Response:
-    session = requests.Session()
-    #session.headers["User-Agent"] = "PanoramaxDownloader/3.0 (research)"
-    session.headers["User-Agent"] = "SVI_acquisition"
+    """One unique search function"""
     last_exc: Exception = Exception("unknown")
     for attempt in range(config['API']['api_retry_max_attempts']):
         try:
-            return session.get(url, timeout=config['API']['api_timeout_seconds'], **kwargs)
+            response:requests.Response = SEARCH_SESSION.get(url,
+                                                            timeout=config["API"]["api_timeout_seconds"],
+                                                            **kwargs)
+            return response
         except requests.exceptions.RequestException as exc:
             last_exc = exc
-            if attempt < config['API']['api_retry_max_attempts']- 1:
+            if attempt < config['API']['api_retry_max_attempts'] - 1:
                 time.sleep(config['API']['api_retry_delay_seconds'])
     raise last_exc
 
@@ -356,9 +366,12 @@ def search_images(roads:List[gpd.GeoDataFrame], limit:float) -> List[List[Dict]]
                 final_features.append([feature_of_interest])
                 print("New feature correctly added to list !\n\n")
                 continue
+        except requests.exceptions.RequestException as exc:
+            print(f"[NETWORK ERROR] {exc}")
+            continue
         except Exception as exc:
-            print(f"[API ERR] {exc}")
-            return []
+            print(f"[PROCESSING ERROR] {exc}")
+            continue
     final_features = iris_enough_images(final_features).copy()
     #write_mdata(final_features)
     return final_features
@@ -366,7 +379,6 @@ def search_images(roads:List[gpd.GeoDataFrame], limit:float) -> List[List[Dict]]
 def image_downloader(list_images:List[List[Dict]])->None:
     """Downloads selected images"""
     # Variables
-    session = requests.Session()
     base_img_dir:str = f"{config['API']['output_dir']}"
     base_img_path:Path = Path(base_img_dir)
     base_img_path.mkdir(parents=True, exist_ok=True)
@@ -376,22 +388,30 @@ def image_downloader(list_images:List[List[Dict]])->None:
             complete_url:str = base_url + f"{list_images[id_lev_0][id_lev_1]['id']}/" + f"{config['API']['image_quality']}.jpg"
             img_path:str = base_img_dir + f"/iris_{list_images[id_lev_0][id_lev_1]['id_iris']}/" + f"{id_lev_1}.jpg"
             Path(img_path).parent.mkdir(parents=True, exist_ok=True)
-            try:
-                respo = session.get(url=complete_url,
-                                    timeout=config['API']['api_retry_max_attempts'], 
-                                    stream=True)
-                #print("Image download status:", respo.status_code)
-                if respo.status_code != 200:
-                    print(f"[HTTP {respo.status_code}] {list_images[id_lev_0][id_lev_1]['id']}…")
+            success:bool = False
+            for attempt in range(config["API"]["api_retry_max_attempts"]):
+                try:
+                    respo = DOWNLOAD_SESSION.get(url=complete_url,
+                                        timeout=config['API']['api_timeout_seconds'], 
+                                        stream=True)
+                    #print("Image download status:", respo.status_code)
+                    if respo.status_code != 200:
+                         print(f"[HTTP {respo.status_code}]")
+                         continue
+                    success = True
+                    with open(img_path, "wb") as f:
+                        for chunk in respo.iter_content(chunk_size=16_384):
+                            f.write(chunk)
+                            print(f"Image:{id_lev_1} correctly downloaded!")
+                    time.sleep(config["API"]["api_delay_between_dl"])
+                    break
+                except requests.exceptions.RequestException as exc:
+                    print(f"Retry {attempt+1} : {exc}")
+                    time.sleep(config["API"]["api_retry_delay_seconds"])
                     continue
-                with open(img_path, "wb") as f:
-                    for chunk in respo.iter_content(chunk_size=16_384):
-                        f.write(chunk)
-                        print(f"Image:{id_lev_1} correctly downloaded!")
-            except Exception as exc:
-                print(f"{exc}")
-                return
-            continue
+            if not success:
+                print(f"Failed download : {complete_url}")
+                continue
         continue
 
 
