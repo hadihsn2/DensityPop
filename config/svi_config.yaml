@@ -1,10 +1,10 @@
 ---
 DEPARTMENT: [51, 52, 55, 67]
 
-#[95, 53, 84, 50, 06, 93, 25, 45, 52, 27, 22, 39, 21, 82,
+#[95, 53, 84, 50, 6, 93, 25, 45, 52, 27, 22, 39, 21, 82,
 #  64, 63, 16, 13, 59, 92, 51, 34, 44, 75, 78, 14, 73, 33,
 #  38, 76, 77, 67, 80, 30, 96, 55, 35, 49, 85, 91, 88, 56,
-#  89, 94, 69, 01] # 96 == 2A == R94(Topo documentation) : Corse
+#  89, 94, 69, 1] # 96 == 2A == R94(Topo documentation) : Corse
 
     # [ 1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15, 16, 17,
     #   18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
@@ -73,11 +73,19 @@ SVI:
   mode : train # or test
 
 DL:
+  backbone: 
+    name : vit_b16 # dinov2 ...
+    freeze: True
+    pooling: attention  # or mean
+  use_images : False # Should the model uses images ?
   dl_path : data/raw/svi/dl_step
   csv_path : data/raw/svi/dl_step/tabular_data.csv
   mode : train # or test
-  stats : data/raw/svi/dl_step/stats
+  size_image: 224
   random_state : True
   test_size : 0.2
-  batch_size: 32
-  best_model_output: data/raw/svi/dl_step/stats/best_model.pt
+  batch_size : 32
+  n_epochs : 2
+  metrics : data/predictions/svi/metrics
+  models : data/predictions/svi/models # best model of all sessions
+  experiments : data/predictions/svi/experiments # 1 dir per train session including epoch, train_loss, val_loss, mae, r2 ...

@@ -15,13 +15,13 @@ from torch import Tensor
 from torch.utils.data import Dataset
 from torchvision import transforms
 
-
 class DLDataLoader(Dataset):
     """Class returns tensors for data"""
     def __init__(self,
                  csv_df:pd.DataFrame,
                  pano_dir:str,
                  config:Dict)-> None:
+        super().__init__()
         """
         csv_dir: data integrating indicators created 
         pano_dir: panoramax images
@@ -32,6 +32,8 @@ class DLDataLoader(Dataset):
         self.config = config
         self.df:pd.DataFrame = csv_df
         self.pano_dir:Path = Path(pano_dir)
+
+        self.dim_image:int = self.config["DL"]["size_image"]
         """
         self.df:pd.DataFrame = pd.read_csv(csv_path)
 
@@ -72,12 +74,14 @@ class DLDataLoader(Dataset):
         
         # Features normalisation
         self.features:np.ndarray = self.df.drop(columns=["id_iris", "density", "mode"]).values.astype(np.float32)
+        metrics_path:Path = Path(f"{self.config["DL"]["metrics"]}")
+        metrics_path.mkdir(parents=True,exist_ok=True)
         if self.config["DL"]["mode"] == "train":
             features_scaler = StandardScaler().fit(self.features)
             self.features = features_scaler.transform(self.features)
-            joblib.dump(features_scaler, f"{self.config["DL"]["stats"]}/tabular_scaler.pkl")
+            joblib.dump(features_scaler, metrics_path / f"tabular_scaler.pkl")
         elif self.config["DL"]["mode"]  == "test":
-            features_scaler = joblib.load(f"{self.config["DL"]["stats"]}/tabular_scaler.pkl")
+            features_scaler = joblib.load(metrics_path / f"tabular_scaler.pkl")
             self.features = features_scaler.transform(self.features)
         else:
             raise ValueError(f"{self.config["DL"]["mode"]} is not correct, enter 'train' or 'test'")
@@ -96,7 +100,7 @@ class DLDataLoader(Dataset):
             raise ValueError(f"{self.mode} is not correct, enter 'train' or 'test'")
         """
         self.image_transform = transforms.Compose([
-            transforms.Resize((224,224)),
+            transforms.Resize((self.dim_image,self.dim_image)),
             transforms.ToTensor()])
         
     def __len__(self)->int:
@@ -124,10 +128,11 @@ class DLDataLoader(Dataset):
     def __getitem__(self, idx:int) -> Dict[str,Tensor]:
         """Accessing to an element"""
         iris_id:str = str(self.iris_ids.iloc[idx])
+        
         if self.image_exists_in_area(iris_id):
             images:Tensor = self.load_images(iris_id)
         else:
-            images:Tensor = torch.zeros((8,3,640,640))
+            images:Tensor = torch.zeros((self.config["API"]["nb_images_per_iris"], 3, self.dim_image, self.dim_image)) # (nb_images_per_zone, RGB, Height, Width)
         features:Tensor = torch.tensor(self.features[idx],
                                        dtype=torch.float32)
         target:Tensor = torch.tensor(self.targets[idx],
@@ -135,7 +140,6 @@ class DLDataLoader(Dataset):
         return {
             "images": images,
             "features": features,
-            "target": target
-        }
+            "target": target}
     
     

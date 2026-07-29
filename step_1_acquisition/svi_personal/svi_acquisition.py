@@ -246,6 +246,9 @@ def roads_with_svi(grouped_iris : gpd.GeoDataFrame,
 
     ### Loop searching for images per iris
     for index in range(0, len(grouped_iris)):
+        # Skip zones with already existing images
+        if Path(config["API"]["output_dir"] + f"/iris_{grouped_iris['NE_ID'].iloc[index]}").exists():
+            continue
         #roads_with_buffer = roads_with_buffer.drop(blacklist_index_to_exclude,axis=0, errors="ignore")
         roads_with_buffer = roads_with_buffer[~roads_with_buffer["initial_index"].isin(blacklist_index_to_exclude)].copy().reset_index(drop=True)
         if len(roads_with_buffer) == 0 : # No more roads to explore
