@@ -2,69 +2,64 @@
 features_osm.py
 
 Processes OSM IRIS by IRIS 
-
-POIs:
-- poi_density : count(POI) / area_iris
-- nb_restaurants_density : count(restaurant, cafe, bar) / area_iris
-- nb_transports_density : count(transport nodes) / area_iris
-- nb_leisure_density  : count(leisure) / area_iris
-
-Roads:
-- road_length_density : sum(road length m) / area_iris
-- primary_road_ratio  : primary length / total length  
-- connectivity        : nb_intersections / area_iris  
 """
-
+from typing import List, Sequence
 import geopandas as gpd
 import pandas as pd
 import numpy as np
 from pathlib import Path
+from shapely.geometry import LineString, MultiLineString, Polygon
+import yaml
+with open("config/svi_config.yaml", "r") as file:
+    config = yaml.safe_load(file)
 
-POIS_PATH = Path("data/cleaned/osm/pois_cleaned.gpkg")
-ROADS_PATH = Path("data/cleaned/osm/roads_cleaned.gpkg")
-OUTPUT_PATH : Path = Path("data/cleaned/osm/osm_cleaned.parquet")
-IRIS_INPUT_PATH : Path = Path("data/cleaned/iris/iris_cleaned.gpkg")
-CRS=2154
-
-
-RESTAURANT_TAGS = ["restaurant", "cafe", "bar", "fast_food", "pub", 
-                   "biergarten", "food_court"]
-TRANSPORT_TAGS  = ["bus_stop", "bus_station", "station", "halt",
-                   "tram_stop", "subway_entrance", "ferry_terminal", "taxi"]
-LEISURE_TAGS    = ["park", "playground", "theatre", "cinema", 
-                   "arts_centre", "community_centre"]
-
-PRIMARY_HIGHWAY = ["motorway", "trunk", "primary", "secondary",
-                   "motorway_link", "trunk_link", "primary_link", "secondary_link"]
-
+POIS_PATH = Path(config["preprocessing"]["osm"]["output_path_pois"])
+ROADS_PATH = Path(config["preprocessing"]["osm"]["output_path_roads"])
+OUTPUT_PATH : Path = Path(config["preprocessing"]["osm"]["output_path"])
+IRIS_INPUT_PATH : Path = Path(config["preprocessing"]["iris"]["output_path"])
+CRS = config["projection"]["crs"]
+RESTAURANT_TAGS = config["preprocessing"]["osm"]["restaurant_tags"]
+TRANSPORT_TAGS = config["preprocessing"]["osm"]["transport_tags"]
+LEISURE_TAGS = config["preprocessing"]["osm"]["leisure_tags"]
+PRIMARY_HIGHWAY = config["preprocessing"]["osm"]["highway_tags"]
 
 def load(path: Path) -> gpd.GeoDataFrame:
     """Loads a GeoDataFrame"""
     if not path.exists():
         raise FileNotFoundError(f"File not found: {path}")
     print(f"Loading {path.stem}...")
-    return gpd.read_file(path).to_crs(CRS)
+    return gpd.read_parquet(path).to_crs(CRS)
 
-
-def compute_intersections(roads_gdf: gpd.GeoDataFrame) -> int:
-    """Count road intersections via shared endpoints."""
+def compute_intersections(roads_gdf: gpd.GeoDataFrame,) -> int:
+    """Count road intersections via shared endpoints"""
     if roads_gdf.empty:
         return 0
-    endpoint_counts: dict = {}
-    for geom in roads_gdf.geometry:
-        if geom is None:
+    endpoint_counts: dict[tuple[float, float], int] = {}
+    for index in range(len(roads_gdf)):
+        row: pd.Series = roads_gdf.iloc[index]
+        geom: LineString | MultiLineString = row.geometry
+        if geom is None or geom.is_empty:
             continue
-        parts = [geom] if geom.geom_type == "LineString" else (
-            list(geom.geoms) if geom.geom_type == "MultiLineString" else []
-        )
+        if isinstance(geom, LineString):
+            parts: list[LineString] = [geom]
+        elif isinstance(geom, MultiLineString):
+            parts: list[LineString] = list(geom.geoms)
+        else:
+            continue
         for part in parts:
-            coords = list(part.coords)
+            coords:list[tuple[float, ...]] = list(part.coords)
             if len(coords) < 2:
                 continue
-            for pt in [coords[0], coords[-1]]:
-                endpoint_counts[pt] = endpoint_counts.get(pt, 0) + 1
-    return sum(1 for c in endpoint_counts.values() if c > 1)
+            start_pt: tuple[float, float] = (coords[0][0],coords[0][1])
+            end_pt: tuple[float, float] = (coords[-1][0],coords[-1][1])
+            endpoint_counts[start_pt] = endpoint_counts.get(start_pt, 0) + 1
+            endpoint_counts[end_pt] = endpoint_counts.get(end_pt, 0) + 1
+    return sum(count > 1 for count in endpoint_counts.values())
 
+def count_tags(series: pd.Series, tags: List[str]) -> int:
+    if series.empty:
+        return 0
+    return int(series.isin(tags).sum()) if series is not None else 0
 
 def features_for_iris(
         iris_row: pd.Series,
@@ -76,10 +71,11 @@ def features_for_iris(
 
     geom    = iris_row.geometry
     area_m2 = geom.area if geom.area > 0 else np.nan
-    code    = iris_row["code_iris"]
+    code    = iris_row["zone_id"]
 
-    # Spatial filter in memory
-    pois_in  = pois[pois.geometry.within(geom)].copy()
+    # Spatial filter 
+    possible_pois_idx: np.ndarray = pois.sindex.query(geom,predicate="within")
+    pois_in: gpd.GeoDataFrame = pois.iloc[possible_pois_idx]
     roads_in = roads[roads.geometry.intersects(geom)].copy()
 
     if not roads_in.empty:
@@ -91,19 +87,15 @@ def features_for_iris(
 
     amenity_col = next(
         (c for c in ["amenity", "shop", "leisure", "tourism", "public_transport"]
-         if c in pois_in.columns), None
-    )
-
-    def count_tags(series: pd.Series, tags: list) -> int:
-        return int(series.isin(tags).sum()) if series is not None else 0
-
+         if c in pois_in.columns), None)
+    
     nb_restaurants = 0
     nb_transports  = 0
     nb_leisure     = 0
 
     if amenity_col and not pois_in.empty:
         nb_restaurants = count_tags(pois_in.get("amenity", pd.Series(dtype=str)), RESTAURANT_TAGS)
-        nb_transports  = count_tags(pois_in.get(amenity_col, pd.Series(dtype=str)), TRANSPORT_TAGS)
+        nb_transports: int = count_tags(pois_in.get("amenity", pd.Series(dtype=str)),TRANSPORT_TAGS,) + count_tags(pois_in.get("public_transport", pd.Series(dtype=str)),TRANSPORT_TAGS)
         nb_leisure     = count_tags(pois_in.get("leisure", pd.Series(dtype=str)), LEISURE_TAGS)
 
     poi_density            = nb_poi / area_m2
@@ -116,19 +108,19 @@ def features_for_iris(
     highway_col       = next((c for c in ["highway", "fclass"] if c in roads_in.columns), None)
 
     if highway_col and not roads_in.empty:
-        primary_length    = roads_in[roads_in[highway_col].isin(PRIMARY_HIGHWAY)]["length_m"].sum()
+        mask: pd.Series = roads_in[highway_col].isin(PRIMARY_HIGHWAY)
+        primary_length: float = roads_in.loc[mask,"length_m"].sum()
         primary_road_ratio = primary_length / road_length_total if road_length_total > 0 else 0.0
     else:
         primary_road_ratio = 0.0
 
     road_length_density = road_length_total / area_m2
 
-    roads_gdf_in = gpd.GeoDataFrame(roads_in, geometry="geometry", crs=CRS)
-    n_intersect  = compute_intersections(roads_gdf_in)
+    n_intersect  = compute_intersections(roads_in)
     connectivity = n_intersect / area_m2
 
-    return {
-        "code_iris":             code,
+    result: dict[str, float | str] = { 
+        "zone_id":             code,
         "poi_density":           poi_density,
         "nb_restaurants_density": nb_restaurants_density,
         "nb_transports_density":  nb_transports_density,
@@ -137,7 +129,7 @@ def features_for_iris(
         "primary_road_ratio":    primary_road_ratio,    
         "connectivity":          connectivity,  
     }
-
+    return result
 
 def create_features(
         pois:  gpd.GeoDataFrame,
@@ -156,24 +148,22 @@ def create_features(
         records.append(features_for_iris(row, pois, roads))
 
     features_df  = pd.DataFrame(records)
-    iris_features = iris.merge(features_df, on="code_iris", how="left")
+    iris_features = iris.merge(features_df, on="zone_id", how="left")
 
-    fill_cols = [c for c in features_df.columns if c != "code_iris"]
+    fill_cols = [c for c in features_df.columns if c != "zone_id"]
     iris_features[fill_cols] = iris_features[fill_cols].fillna(0)
 
     iris_features = iris_features.drop(columns=["geometry"]).copy()
     print(f"OSM features done : {len(iris_features)} IRIS, {iris_features.shape[1]} columns")
     return iris_features
 
-
 def export_features(df: pd.DataFrame, output_path: Path) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     df.to_parquet(output_path, compression="brotli")
     print(f"OSM features exported to {output_path}")
 
-
 if __name__ == "__main__":
-    iris  = load(IRIS_INPUT_PATH)
+    iris:gpd.GeoDataFrame  = load(IRIS_INPUT_PATH)
     pois  = load(POIS_PATH)
     roads = load(ROADS_PATH)
 

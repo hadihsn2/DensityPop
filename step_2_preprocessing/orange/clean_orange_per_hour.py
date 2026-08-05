@@ -1,42 +1,44 @@
 """
 orange.py
 
-Preprocessing of Orange Flux Vision data as truth data
+Orange data for each hour
 """
-
+from typing import Dict,List
 import pandas as pd
 import geopandas as gpd
-import shapely
 from pathlib import Path
+import yaml
+# Read config file
+with open("config/svi_config.yaml", "r") as file:
+    config = yaml.safe_load(file)
 
-PERIODS : list[int] = list(range(9,16)) # 9=10h and 15=16h
-ORANGE_PATH = Path("data/raw/orange/BD_OrangeFluxVision_mars2025/BD_OrangeFluxVision_mars2025/Dataset Population_10157184")
-DICT_PATH = Path("data/raw/orange/BD_OrangeFluxVision_mars2025/BD_OrangeFluxVision_mars2025/Documentation_17478694/Dico_Iris2021_Lev1_2_3_original_retreat_jb.xlsx")
-IRIS_PATH = Path("data/cleaned/iris/iris_cleaned.gpkg") # already preprocessed
-OUTPUT_PATH = Path("data/cleaned/orange/orange_cleaned.parquet")
-CRS=2154
+INPUT_PATH:Path = Path(config["preprocessing"]["orange"]["hour"]["input_path"])
+OUTPUT_PATH:Path = Path(config["preprocessing"]["orange"]["hour"]["output_path"])
+COLUMNS_OF_INTEREST:List[str] = config["preprocessing"]["orange"]["hour"]["columns_of_interest"]
+IRIS_PATH = Path(config["preprocessing"]["iris"]["output_path"])
+DICT_PATH = Path(config["preprocessing"]["orange"]["dict"]["input_path"])
+COLUMNS_OF_INTEREST_DICT = config["preprocessing"]["orange"]["dict"]["columns_of_interest"]
+SHEET_NAME_DICT = config["preprocessing"]["orange"]["dict"]["sheet_name"]
+VISITORS:bool = config["preprocessing"]["orange"]["visitors"]
+CRS = config["projection"]["crs"]
+PERIODS : list[int] = config["preprocessing"]["orange"]["hour"]["periods"]
 
 def list_orange_paths() -> list[Path] :
     """Returns the list of orange paths"""
     list_paths : list[Path] = [] 
-
     for period in PERIODS:
-        child_path = Path(f"202603_Pop_Presence1h_202503-CNRS-Strasbourg_part{period}.csv")
-        final_path : Path = ORANGE_PATH / child_path
+        final_path:Path = Path(str(INPUT_PATH).format(hour=period))
         list_paths.append(final_path)
-
     return list_paths
 
 def load_orange() -> list[pd.DataFrame] :
     """Loads Orange data"""
     paths = list_orange_paths().copy()
     list_data : list[pd.DataFrame] = []
-
     for path in paths:
         if not path.exists():
             raise FileNotFoundError(f"File not found at {path}")
-        list_data.append(pd.read_csv(path, sep=";"))
-    
+        list_data.append(pd.read_csv(path, sep=";", usecols=COLUMNS_OF_INTEREST))
     return list_data
 
 def merge_orange_datasets()-> pd.DataFrame:

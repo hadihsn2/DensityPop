@@ -394,5 +394,6 @@ if __name__=="__main__":
     train_model(model=model,train_loader=train_loader,
                 test_loader=test_loader,optimizer=optimizer,
                 criterion=criterion,n_epochs=N_EPOCHS,n_exp=exp_number())
-
+    print(f"\nModel type : {MODEL_ID}\n")
+    
     # Launch command : tensorboard --logdir data/predictions/svi/experiments

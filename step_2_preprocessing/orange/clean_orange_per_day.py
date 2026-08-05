@@ -9,46 +9,54 @@ import pandas as pd
 import os
 from pathlib import Path
 from typing import List
-
 import yaml
 # Read config file
 with open("config/svi_config.yaml", "r") as file:
     config = yaml.safe_load(file)
-
-#ZoneEtude10418 -> codes iris regroupés qui devraient être exclus
+INPUT_PATH:Path = Path(config["preprocessing"]["orange"]["day"]["input_path"])
+OUTPUT_PATH:Path = Path(config["preprocessing"]["orange"]["day"]["output_path"])
+COLUMNS_OF_INTEREST:List[str] = config["preprocessing"]["orange"]["day"]["columns_of_interest"]
+KEY_WORD = config["preprocessing"]["orange"]["day"]["key_word"]
+IRIS_INPUT_PATH = Path(config["preprocessing"]["iris"]["output_path"])
+DICT_PATH = Path(config["preprocessing"]["orange"]["dict"]["input_path"])
+COLUMNS_OF_INTEREST_DICT = config["preprocessing"]["orange"]["dict"]["columns_of_interest"]
+SHEET_NAME_DICT = config["preprocessing"]["orange"]["dict"]["sheet_name"]
+VISITORS:bool = config["preprocessing"]["orange"]["visitors"]
+CRS = config["projection"]["crs"]
+#ZoneEtude10418 -> iris grouped codes that should be excluded
 
 def list_orange_names()->List[str]:
     """Returns a list of data files names in a directory"""
-    path:Path = Path(config['INPUT_PATHS']['orange_data']['path'])
+    path:Path = INPUT_PATH.parent
     to_exclude:List[str]=[]
     list_names:List[str] = os.listdir(path).copy()
     #print(f"Length list: {len(os.listdir(path))}")
     for index in range(len(list_names)):
-        if not config['INPUT_PATHS']['orange_data']['key_word'] in list_names[index] or list_names[index][-1] == "#":
+        if not KEY_WORD in list_names[index] or list_names[index][-1] == "#":
             to_exclude.append(list_names[index])
     #print(len(list(filter(lambda x: x not in to_exclude, list_names))))
     return list(filter(lambda x: x not in to_exclude, list_names))
 
 def all_orange_zones()-> pd.DataFrame:
     """Returns all orange zone codes in France"""
-    path : Path = Path(config['INPUT_PATHS']['orange_dico']['path'])
-    list_to_str : list[str] = config['INPUT_PATHS']['orange_dico']['columns']
+    path : Path = DICT_PATH
+    list_to_str : list[str] = COLUMNS_OF_INTEREST_DICT
     if not path.exists():
         raise FileNotFoundError(f"File not found at {path}")
     #print("Loading translation sheet ...")
     dataframe = pd.read_excel(path, 
-                              sheet_name="Dico_Iris2021_Lev1_2_3_original",
-                              usecols= config['INPUT_PATHS']['orange_dico']['columns'])
+                              sheet_name=SHEET_NAME_DICT,
+                              usecols= COLUMNS_OF_INTEREST_DICT)
     print("Translation sheet loaded!")
     dataframe[list_to_str]=dataframe[list_to_str].astype(str).copy()
     dataframe = dataframe.reset_index(drop=True)
     return dataframe
 
-def load_orange_data(name:str)->pd.DataFrame:
+def load_orange_data(index:int)->pd.DataFrame:
     """Loads a specific orange dataset"""
-    path:Path = Path(config['INPUT_PATHS']['orange_data']['path']) / Path(f"{name}")
-    df = pd.read_csv(path, sep=";", usecols=config['INPUT_PATHS']['orange_data']['columns'])
-    if not config['INPUT_PATHS']['orange_data']['visitors']:
+    path:Path = Path(str(INPUT_PATH).format(day=index))
+    df = pd.read_csv(path, sep=";", usecols=COLUMNS_OF_INTEREST)
+    if not VISITORS:
         df = df[df["Type"]==0].copy().reset_index(drop=True)
     df["ZoneActiviteHab"] = df["ZoneActiviteHab"].astype(str).copy()
     print("Orange dataset loaded correctly!")
@@ -80,14 +88,14 @@ def orange_data_per_zone(zones:pd.DataFrame, list_orange_data:List[pd.DataFrame]
 def write_data(data_per_zone:pd.DataFrame)->None:
     """Writes a csv file per orange zone"""
     data_per_zone["stock"] = data_per_zone["stock"].fillna(0)
-    path:Path = Path(config['INPUT_PATHS']['orange_data']['output_dir'])
+    path:Path = OUTPUT_PATH
     path.parent.mkdir(parents=True, exist_ok=True)
     data_per_zone.to_csv(path, index=False)
     print("Data correctly divided into orange zones!")
 
 if __name__=="__main__":
     orange_files_names = list_orange_names()
-    list_orange_data:List[pd.DataFrame] = [load_orange_data(orange_files_names[index]) for index in range(len(orange_files_names))] 
+    list_orange_data:List[pd.DataFrame] = [load_orange_data(index) for index in range(1,len(orange_files_names)+1)] 
     orange_zones:pd.DataFrame = all_orange_zones()
     data_per_zone:pd.DataFrame= orange_data_per_zone(orange_zones, list_orange_data)
     write_data(data_per_zone)
