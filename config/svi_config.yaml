@@ -1,4 +1,253 @@
 ---
+######################################
+# Step 1 : data acquisition
+######################################
+acquisition:
+  bpe:
+    url: https://www.insee.fr/fr/statistiques/fichier/8217525/BPE24.parquet
+    output_dir: data/raw/bpe
+    filename: bpe.parquet
+    chunk_size: 1048576   # streaming = 1Mo
+  sirene:
+    url: https://www.data.gouv.fr/api/1/datasets/r/a29c1297-1f92-4e2a-8f6b-8c902ce96c5f
+    output_dir: data/raw/sirene
+    archive_name: StockEtablissement_utf8.zip
+    filename: sirene.csv
+    chunk_size: 1048576   
+  topo:
+    base_url: https://data.cquest.org/ign/bdtopo/BDTOPO_3-5_2025-12-15
+    output_path: data/raw/topo
+    chunk_size: 1048576
+    departments: # 96 == 2A == R94(Topo documentation): Corse
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96]
+    archive_name: BDTOPO_3-5_TOUSTHEMES_GPKG_LAMB93_D0{dep}_2025-12-15.7z
+    archive_name_corse: BDTOPO_3-5_TOUSTHEMES_GPKG_LAMB93_R94_2025-12-15.7z
+    filename: topo_D0{dep}.7z
+    filename_corse: topo_R94.7z
+  iris:
+    url: https://data.cquest.org/ign/iris_ge/IRIS-GE_3-0__GPKG_LAMB93_FXX_2025-01-01.7z
+    output_dir: data/raw/iris
+    archive_name: iris_france_metropolitaine.7z
+  osm:
+    url: https://download.geofabrik.de/europe/france-latest.osm.pbf
+    output_path: data/raw/osm
+    base_filename: france.osm.pbf
+    chunk_size: 1048576
+    # Tags for osmium
+    pois_filter:
+      - n/amenity
+      - n/shop
+      - n/leisure
+      - n/tourism
+      - n/public_transport
+    roads_filter: w/highway=primary,secondary,tertiary,residential
+    pois_filtered: pois_filtered.pbf
+    pois_output: pois.geojson
+    roads_filtered: roads_filtered.pbf
+    roads_output: roads.geojson
+    pois_output_gpkg : data/raw/osm/pois.gpkg
+    roads_output_gpkg : data/raw/osm/roads.gpkg
+    pois_filter_columns:
+      - amenity
+      - shop
+      - leisure
+      - tourism
+      - public_transport
+    roads_filter_columns:
+      - highway
+    remove_files: 
+      - pois_filtered.pbf
+      - pois.geojson
+      - roads_filtered.pbf
+      - roads.geojson
+  svi:
+    input_path_iris: data/raw/orange/BD_OrangeFluxVision_mars2025/BD_OrangeFluxVision_mars2025/Documentation_17478694/Level_3_IrisRegroupes_epsg4326.geojson
+    uu:
+      input_path: data/raw/svi/uu_points_area.gpkg
+      columns_of_interest: 
+        - geometry
+        - select
+    dict: 
+      input_path: data/raw/orange/BD_OrangeFluxVision_mars2025/BD_OrangeFluxVision_mars2025/Documentation_17478694/Dico_Iris2021_Lev1_2_3_original_retreat_jb.xlsx
+      columns_of_interest: 
+        - Lev3_NE_ID
+        - INSEE_COM
+      sheet_name : Dico_Iris2021_Lev1_2_3_original
+    roads : 
+      input_path : data/raw/topo/topo_D0{dep}/BDTOPO_3-5_TOUSTHEMES_GPKG_LAMB93_D0{dep}_2025-12-15/BDTOPO/1_DONNEES_LIVRAISON_2025-12-00078/BDT_3-5_GPKG_LAMB93_D0{dep}_ED2025-12-15/BDT_3-5_GPKG_LAMB93_D0{dep}-ED2025-12-15.gpkg
+      input_path_corse : data/raw/topo/topo_{dep}/BDTOPO_3-5_TOUSTHEMES_GPKG_LAMB93_{dep}_2025-12-15/BDTOPO/1_DONNEES_LIVRAISON_2025-12-00079/BDT_3-5_GPKG_LAMB93_{dep}_ED2025-12-15/BDT_3-5_GPKG_LAMB93_{dep}-ED2025-12-15.gpkg
+      layer : 0 # troncons
+      columns_of_interest : 
+        - geometry
+        - Nature
+      buffer : 10 # distance of buffer
+######################################
+# Step 2 : data preprocessing
+######################################
+preprocessing:
+  iris:
+    input_path: data/raw/orange/BD_OrangeFluxVision_mars2025/BD_OrangeFluxVision_mars2025/Documentation_17478694/Level_3_IrisRegroupes_epsg4326.geojson
+    output_path: data/cleaned/iris/iris_cleaned.parquet
+    layer: Level_3_IrisRegroupes_epsg4326
+    columns_of_interest:
+      - NE_ID
+      - geometry
+  bpe:
+    input_path: data/raw/bpe/bpe.parquet
+    output_path: data/cleaned/bpe/bpe_cleaned.parquet
+    columns_of_interest:
+      - TYPEQU       # equipment type (A=food, B=commercial not food, C=teaching, D=health, E=transportation, F=sport, G=Tourism)
+      - LAMBERT_X   # coordinate X in Lambert 93
+      - LAMBERT_Y    # coordinate Y in Lambert 93
+      - DEPCOM       # communal INSEE code
+    equipment_weights: {A : 2.0, B : 1.5, C : 3.0, D : 2.0, E : 1.0, F : 1.5, G : 2.0}
+  sirene:
+    input_path: data/raw/sirene/sirene.csv
+    output_path: data/cleaned/sirene/sirene_cleaned.parquet
+    chunk_size: 500000   # Number of lines for CSV reading
+    columns_of_interest:
+      - activitePrincipaleEtablissement 
+      - siret
+      - trancheEffectifsEtablissement # threshold of employees
+      - coordonneeLambertAbscisseEtablissement
+      - coordonneeLambertOrdonneeEtablissement
+      - etatAdministratifEtablissement # Company active or not
+    workers_map: {"00":0,"01":1.5,"02":4,"03":7.5,"11":14.5,"12":34.5,"21":74.5,"22":149.5,"31":224.5,"32":374.5,"41":749.5,"42":1499.5,"51":3499.5,"52":7499.5,"53":9000}
+    # Sections NAF considérées comme secteur tertiaire
+    active_sections:
+      - G   # Commercial
+      - I   # Hosting and restauration
+      - J   # Information and communication
+      - K   # Finance and insurance
+      - M   # Specific technic services
+      - N   # Administrative
+      - L   # Real estate
+      - O   # Public administration 
+      - P   # Teaching
+      - Q   # Health and social action
+      - R   # Arts
+      - S   # Other services
+  orange:
+    day:
+      input_path: data/raw/orange/BD_OrangeFluxVision_mars2025/BD_OrangeFluxVision_mars2025/Dataset Population_10157184/202603_Pop_ActiviteHab_Level3_202503-CNRS-Strasbourg_part{day}.csv
+      columns_of_interest:
+        - Type
+        - ZoneActiviteHab
+        - Volume
+      key_word: Pop_ActiviteHab_Level3 # The mean of people per day over the last 14days for a whole week 
+      output_path: data/cleaned/orange/orange_day_cleaned.parquet
+    hour:
+      input_path: data/raw/orange/BD_OrangeFluxVision_mars2025/BD_OrangeFluxVision_mars2025/Dataset Population_10157184/202603_Pop_Presence1h_202503-CNRS-Strasbourg_part{hour}.csv
+      columns_of_interest:
+        - Jours
+        - Heure
+        - Zone
+        - Type
+        - Volume
+      output_path: data/cleaned/orange/orange_hour_cleaned.parquet
+      periods: [9, 10, 11, 12, 13, 14, 15] # Hour periods of interest : 9 -> 10h / 15 -> 16h
+    dict: 
+      input_path: data/raw/orange/BD_OrangeFluxVision_mars2025/BD_OrangeFluxVision_mars2025/Documentation_17478694/Dico_Iris2021_Lev1_2_3_original_retreat_jb.xlsx
+      columns_of_interest: 
+        - Lev3_NE_ID
+        - INSEE_COM
+      sheet_name : Dico_Iris2021_Lev1_2_3_original
+    visitors: false
+  topo:
+    input_path: data/raw/topo/topo_D0{dep}/BDTOPO_3-5_TOUSTHEMES_GPKG_LAMB93_D0{dep}_2025-12-15/BDTOPO/1_DONNEES_LIVRAISON_2025-12-00078/BDT_3-5_GPKG_LAMB93_D0{dep}_ED2025-12-15/BDT_3-5_GPKG_LAMB93_D0{dep}-ED2025-12-15.gpkg
+    input_path_corse: data/raw/topo/topo_R94/BDTOPO_3-5_TOUSTHEMES_GPKG_LAMB93_R94_2025-12-15/BDTOPO/1_DONNEES_LIVRAISON_2025-12-00078/BDT_3-5_GPKG_LAMB93_R94_ED2025-12-15/BDT_3-5_GPKG_LAMB93_R94-ED2025-12-15.gpkg
+    output_path: data/cleaned/topo/topo_cleaned.parquet
+    inter_path: data/cleaned/topo/topo_{dep}_cleaned.parquet
+    departments: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96]
+    layer: batiment
+    columns_of_interest:
+      - nombre_de_logements
+      - nombre_d_etages
+      - hauteur
+      - nature
+      - geometry
+    residential_type: Indifférenciée
+    activity_type: Industriel, agricole ou commercial
+  osm:
+    input_path_pois: data/raw/osm/pois.gpkg
+    input_path_roads: data/raw/osm/roads.gpkg
+    output_path_pois: data/cleaned/osm/pois_cleaned.parquet
+    output_path_roads: data/cleaned/osm/roads_cleaned.parquet
+    output_path: data/cleaned/osm/osm_cleaned.parquet
+    columns_of_interest_pois:
+      - amenity
+      - shop
+      - leisure
+      - tourism
+      - public_transport
+      - geometry
+    columns_of_interest_roads:
+      - highway
+      - geometry
+    pois_keep: [restaurant,cafe,bar,fast_food,pub,biergarten,food_court,school,
+                university,college,kindergarten,library,driving_school,
+                hospital,clinic,pharmacy,doctors,dentist,veterinary,
+                bus_station,ferry_terminal,taxi,fuel,
+                bank,post_office,police,fire_station,townhall,
+                theatre,cinema,nightclub,arts_centre,community_centre,place_of_worship]
+    #roads_keep: [motorway,trunk,primary,secondary,tertiary,residential,living_street,pedestrian,cycleway,motorway_link,trunk_link,primary_link,secondary_link]
+    restaurant_tags : ["restaurant", "cafe", "bar", "fast_food", "pub", "biergarten", "food_court"]
+    transport_tags: ["bus_stop", "bus_station", "station", "halt", "tram_stop", "subway_entrance", "ferry_terminal", "taxi"]
+    leisure_tags : ["park", "playground", "theatre", "cinema","arts_centre", "community_centre"]
+    highway_tags : ["motorway", "trunk", "primary", "secondary","motorway_link", "trunk_link", "primary_link", "secondary_link"]
+  # --- Fusion des données ---
+  merge:
+    input_paths:
+      - "data/cleaned/iris/iris_cleaned.gpkg"
+      - "data/cleaned/sirene/sirene_cleaned.gpkg"
+      - "data/cleaned/topo/topo_cleaned.parquet"
+      - "data/cleaned/orange/orange_cleaned.parquet"
+      - "data/cleaned/bpe/bpe_cleaned.gpkg"
+      - "data/cleaned/osm/osm_cleaned.parquet"
+    output_dir: "data/cleaned"
+    output_geo: "geodata_cleaned.parquet"     # avec géométrie
+    output_ml: "data_cleaned.parquet"          # sans géométrie, prêt pour le ML
+
+  # --- INSEE (grille carroyée) ---
+  insee:
+    grille_200m_path: "data/raw/insee/grille200m_metropole.shp"
+    grille_200m_cleaned: "data/cleaned/insee/grille200m_metropole.gpkg"
+    grille_1km_output: "data/cleaned/insee/grille1km_metropole.gpkg"
+    # Colonne d'agrégation pour le passage 200m → 1km
+    colonne_agregation: "id_carr_1k"
+    # Codes département corses (traités différemment du code 20)
+    codes_corse: ["2A", "2B"]
+    code_corse_insee: "20"
+
+features:
+  # IRIS
+  - zone_id
+  - geometry (of the zone) # Only in geodata
+  # BPE
+  - admin_density # nb administrative entities in specific area
+  - transport_density
+  - tourism_density
+  - schools_density
+  - shops_density
+  - health_density
+  - equip_score_density
+  # SIRENE (SIRET)
+  - nb_companies_density
+  - workers_density
+  - activity_diversity
+  - tertiary_ratio
+  # TOPO
+  - total_building_volume_density
+  - residential_ratio
+  - activity_ratio
+  # OSM
+
+
+
+
+
+
+
 DEPARTMENT: [51, 52, 55, 67]
 
 #[95, 53, 84, 50, 6, 93, 25, 45, 52, 27, 22, 39, 21, 82,
@@ -13,9 +262,8 @@ DEPARTMENT: [51, 52, 55, 67]
     #   69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85,
     #   86, 87, 88, 89, 90, 91, 92, 93, 94, 95]
 
-# dep faits [96]
-
-CRS : 2154
+projection:
+  crs: 2154
 
 INPUT_PATHS:
   uu :
