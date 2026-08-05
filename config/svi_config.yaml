@@ -1,4 +1,7 @@
 ---
+projection:
+  crs: 2154
+
 ######################################
 # Step 1 : data acquisition
 ######################################
@@ -158,6 +161,7 @@ preprocessing:
     input_path_corse: data/raw/topo/topo_R94/BDTOPO_3-5_TOUSTHEMES_GPKG_LAMB93_R94_2025-12-15/BDTOPO/1_DONNEES_LIVRAISON_2025-12-00078/BDT_3-5_GPKG_LAMB93_R94_ED2025-12-15/BDT_3-5_GPKG_LAMB93_R94-ED2025-12-15.gpkg
     output_path: data/cleaned/topo/topo_cleaned.parquet
     inter_path: data/cleaned/topo/topo_{dep}_cleaned.parquet
+    #96 == 2A == R94(Topo documentation) : Corse
     departments: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96]
     layer: batiment
     columns_of_interest:
@@ -195,30 +199,16 @@ preprocessing:
     transport_tags: ["bus_stop", "bus_station", "station", "halt", "tram_stop", "subway_entrance", "ferry_terminal", "taxi"]
     leisure_tags : ["park", "playground", "theatre", "cinema","arts_centre", "community_centre"]
     highway_tags : ["motorway", "trunk", "primary", "secondary","motorway_link", "trunk_link", "primary_link", "secondary_link"]
-  # --- Fusion des données ---
   merge:
     input_paths:
-      - "data/cleaned/iris/iris_cleaned.gpkg"
-      - "data/cleaned/sirene/sirene_cleaned.gpkg"
-      - "data/cleaned/topo/topo_cleaned.parquet"
-      - "data/cleaned/orange/orange_cleaned.parquet"
-      - "data/cleaned/bpe/bpe_cleaned.gpkg"
-      - "data/cleaned/osm/osm_cleaned.parquet"
-    output_dir: "data/cleaned"
-    output_geo: "geodata_cleaned.parquet"     # avec géométrie
-    output_ml: "data_cleaned.parquet"          # sans géométrie, prêt pour le ML
-
-  # --- INSEE (grille carroyée) ---
-  insee:
-    grille_200m_path: "data/raw/insee/grille200m_metropole.shp"
-    grille_200m_cleaned: "data/cleaned/insee/grille200m_metropole.gpkg"
-    grille_1km_output: "data/cleaned/insee/grille1km_metropole.gpkg"
-    # Colonne d'agrégation pour le passage 200m → 1km
-    colonne_agregation: "id_carr_1k"
-    # Codes département corses (traités différemment du code 20)
-    codes_corse: ["2A", "2B"]
-    code_corse_insee: "20"
-
+      - data/cleaned/iris/iris_cleaned.parquet
+      - data/cleaned/sirene/sirene_cleaned.parquet
+      - data/cleaned/topo/topo_cleaned.parquet
+      - data/cleaned/orange/orange_cleaned.parquet
+      - data/cleaned/bpe/bpe_cleaned.parquet
+      - data/cleaned/osm/osm_cleaned.parquet
+    output_path_geo: data/cleaned/geodata_cleaned.parquet
+    output_path_ml: data/cleaned/data_cleaned.parquet
 features:
   # IRIS
   - zone_id
@@ -241,30 +231,16 @@ features:
   - residential_ratio
   - activity_ratio
   # OSM
-
-
-
-
-
-
-
-DEPARTMENT: [51, 52, 55, 67]
-
-#[95, 53, 84, 50, 6, 93, 25, 45, 52, 27, 22, 39, 21, 82,
-#  64, 63, 16, 13, 59, 92, 51, 34, 44, 75, 78, 14, 73, 33,
-#  38, 76, 77, 67, 80, 30, 96, 55, 35, 49, 85, 91, 88, 56,
-#  89, 94, 69, 1] # 96 == 2A == R94(Topo documentation) : Corse
-
-    # [ 1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15, 16, 17,
-    #   18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
-    #   35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51,
-    #   52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68,
-    #   69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85,
-    #   86, 87, 88, 89, 90, 91, 92, 93, 94, 95]
-
-projection:
-  crs: 2154
-
+  - poi_density
+  - nb_restaurants_density
+  - nb_transports_density
+  - nb_leisure_density
+  - road_length_density
+  - primary_road_ratio
+  - connectivity
+######################################
+# Step 3 : modelisation
+######################################
 INPUT_PATHS:
   uu :
     path : data/raw/svi/uu_points_area.gpkg
