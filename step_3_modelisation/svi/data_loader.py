@@ -17,10 +17,12 @@ from torchvision import transforms
 
 class DLDataLoader(Dataset):
     """Class returns tensors for data"""
+    
     def __init__(self,
                  csv_df:pd.DataFrame,
                  pano_dir:str,
-                 config:Dict)-> None:
+                 config:Dict,
+                 mode: str)-> None:
         super().__init__()
         """
         csv_dir: data integrating indicators created 
@@ -34,74 +36,54 @@ class DLDataLoader(Dataset):
         self.pano_dir:Path = Path(pano_dir)
 
         self.dim_image:int = self.config["DL"]["size_image"]
-        """
-        self.df:pd.DataFrame = pd.read_csv(csv_path)
-
-        # Splitting data
-        X:np.ndarray = self.df.drop(columns=["id_iris", "density", "mode"]).values.astype(np.float32)
-        Y:np.ndarray = self.df["density"].to_xarray()
-        X_train, X_test, Y_train, Y_test = train_test_split(X, Y, test_size=config["DL"]["test_size"], random_state=config["DL"]["random_state"])
-        """
-        
-        """
-        X_train:np.ndarray = self.df[self.df["mode"]=="train"].drop(columns=["id_iris", "density", "mode"]).values.astype(np.float32)
-        Y_train:np.ndarray = self.df["density" and self.df["mode"]=="train"].values.astype(np.float32)
-        X_test:np.ndarray = self.df[self.df["mode"]=="test"].drop(columns=["id_iris", "density", "mode"]).values.astype(np.float32)
-        Y_test:np.ndarray = self.df["density" and self.df["mode"]=="test"].values.astype(np.float32)
-        """
-        """
-        if self.mode == "train":
-            X_train = scaler.fit_transform(X_train)
-            Y_train = scaler.fit_transform(Y_train)
-            joblib.dump(scaler, f"{config["DL"]["stats"]}/tabular_scaler.pkl")
-            joblib.dump(scaler, f"{config["DL"]["stats"]}/target_scaler.pkl")
-        elif self.mode == "test":
-            X_test = scaler.transform(X_test)
-            Y_test = scaler.transform(Y_test)
-        else :
-            raise ValueError(f"{self.mode} is not correct, enter 'train' or 'test'")
-        
-        """
-        """
-        if self.mode == "train":
-            self.df = self.df[self.df["mode"]=="train"]
-        elif self.mode == "test":
-            self.df = self.df[self.df["mode"]=="test"]
-        else:
-            raise ValueError(f"{self.mode} is not correct, enter 'train' or 'test'")
-        """
-        self.iris_ids:pd.Series = self.df["id_iris"]
+        self.mode = mode
+        self.iris_ids:pd.Series = self.df["zone_id"]
         
         # Features normalisation
-        self.features:np.ndarray = self.df.drop(columns=["id_iris", "density", "mode"]).values.astype(np.float32)
-        metrics_path:Path = Path(f"{self.config["DL"]["metrics"]}")
+        self.features:np.ndarray = self.df.drop(columns=["zone_id", "pop_density", "dep" ,"department"]).values.astype(np.float32)
+        metrics_path:Path = Path(f"{self.config['DL']['metrics']}")
         metrics_path.mkdir(parents=True,exist_ok=True)
-        if self.config["DL"]["mode"] == "train":
+        if self.mode == "train":
             features_scaler = StandardScaler().fit(self.features)
             self.features = features_scaler.transform(self.features)
-            joblib.dump(features_scaler, metrics_path / f"tabular_scaler.pkl")
-        elif self.config["DL"]["mode"]  == "test":
-            features_scaler = joblib.load(metrics_path / f"tabular_scaler.pkl")
+            joblib.dump(features_scaler, metrics_path / "tabular_scaler.pkl")
+        else: 
+            features_scaler = joblib.load(metrics_path / "tabular_scaler.pkl")
             self.features = features_scaler.transform(self.features)
-        else:
-            raise ValueError(f"{self.config["DL"]["mode"]} is not correct, enter 'train' or 'test'")
-        
-        # Target normalisation
-        self.targets:np.ndarray = np.log1p(self.df["density"].values)
-        
         """
+        print(self.df.columns)
+        print(self.features.shape)
+        print(self.df.dtypes)
+        """
+        # Target normalisation (sans normalisation pour le moment)
+        """
+        print("\n",self.df["pop_density"].describe(),"\n")
+        """
+        #self.targets:np.ndarray = np.log1p(self.df["pop_density"].values)
+        self.targets:np.ndarray = self.df["pop_density"].values.astype(np.float32) # without normalisation
+        """
+        print("Target min :", self.targets.min())
+        print("Target max :", self.targets.max())
+        print("Target mean:", self.targets.mean())
+        print("Target std :", self.targets.std())
+        """
+        IMAGENET_MEAN = self.config["DL"]["imagenet"]["mean"]
+        IMAGENET_STD = self.config["DL"]["imagenet"]["std"]
+        
         if self.mode == "train":
-            self.targets:np.ndarray = Y_train
-            self.features:np.ndarray = X_train
-        elif self.mode == "test":
-            self.targets:np.ndarray = Y_test
-            self.features:np.ndarray = X_test
-        else : 
-            raise ValueError(f"{self.mode} is not correct, enter 'train' or 'test'")
-        """
-        self.image_transform = transforms.Compose([
-            transforms.Resize((self.dim_image,self.dim_image)),
-            transforms.ToTensor()])
+            self.image_transform = transforms.Compose([
+                transforms.Resize((self.dim_image, self.dim_image)),
+                transforms.RandomHorizontalFlip(p=0.5), # keep small rotation because 180 rotation for the model is none sense
+                transforms.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.2),
+                transforms.ToTensor(),
+                transforms.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
+            ])
+        else:  # val / test : no augmentation, only resize + normalize
+            self.image_transform = transforms.Compose([
+                transforms.Resize((self.dim_image, self.dim_image)),
+                transforms.ToTensor(),
+                transforms.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
+            ])
         
     def __len__(self)->int:
         """Length of the static dataset"""

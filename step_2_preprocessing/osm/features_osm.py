@@ -68,14 +68,14 @@ def features_for_iris(
     """
     Compute all OSM features for a single IRIS
     """
-
     geom    = iris_row.geometry
     area_m2 = geom.area if geom.area > 0 else np.nan
     code    = iris_row["zone_id"]
 
     # Spatial filter 
-    possible_pois_idx: np.ndarray = pois.sindex.query(geom,predicate="within")
-    pois_in: gpd.GeoDataFrame = pois.iloc[possible_pois_idx]
+    #possible_pois_idx: np.ndarray = pois.sindex.query(geom,predicate="within")
+    #pois_in: gpd.GeoDataFrame = pois.iloc[possible_pois_idx]
+    pois_in = pois[pois.geometry.intersects(geom)].copy()
     roads_in = roads[roads.geometry.intersects(geom)].copy()
 
     if not roads_in.empty:
@@ -83,20 +83,20 @@ def features_for_iris(
         roads_in["length_m"] = roads_in.geometry.length
 
     # ── POI features ─────────────────────
-    nb_poi = len(pois_in)
+    nb_poi: int = len(pois_in)
 
-    amenity_col = next(
-        (c for c in ["amenity", "shop", "leisure", "tourism", "public_transport"]
-         if c in pois_in.columns), None)
-    
-    nb_restaurants = 0
-    nb_transports  = 0
-    nb_leisure     = 0
+    nb_restaurants: int = (count_tags(pois_in["amenity"], RESTAURANT_TAGS)
+                           if "amenity" in pois_in.columns else 0)
 
-    if amenity_col and not pois_in.empty:
-        nb_restaurants = count_tags(pois_in.get("amenity", pd.Series(dtype=str)), RESTAURANT_TAGS)
-        nb_transports: int = count_tags(pois_in.get("amenity", pd.Series(dtype=str)),TRANSPORT_TAGS,) + count_tags(pois_in.get("public_transport", pd.Series(dtype=str)),TRANSPORT_TAGS)
-        nb_leisure     = count_tags(pois_in.get("leisure", pd.Series(dtype=str)), LEISURE_TAGS)
+    nb_transports: int = 0
+    if "amenity" in pois_in.columns: nb_transports += count_tags(pois_in["amenity"],
+                                                                 TRANSPORT_TAGS)
+
+    if "public_transport" in pois_in.columns: nb_transports += count_tags(pois_in["public_transport"],
+                                                                          TRANSPORT_TAGS)
+
+    nb_leisure: int = (count_tags(pois_in["leisure"],LEISURE_TAGS) if "leisure" in pois_in.columns
+                       else 0)
 
     poi_density            = nb_poi / area_m2
     nb_restaurants_density = nb_restaurants / area_m2
@@ -138,7 +138,9 @@ def create_features(
     """
     Iterate over each IRIS, compute features, accumulate, merge
     """
-
+    pois = pois.to_crs(CRS)
+    roads = roads.to_crs(CRS)
+    iris = iris.to_crs(CRS)
     records = []
     n = len(iris)
 

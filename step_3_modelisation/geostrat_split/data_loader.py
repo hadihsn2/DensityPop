@@ -5,54 +5,87 @@ data_loader.py
 - Merges all datasets onto IRIS boundaries via code_iris
 - Splits into train and test sets
 """
-
+from sklearn.model_selection import train_test_split, GroupShuffleSplit
+import os
+from typing import List,Dict
 import pandas as pd
 from pathlib import Path
+import yaml
+with open("config/svi_config.yaml", "r") as file:
+    config = yaml.safe_load(file) 
 
-INPUT_PATH: Path = Path("data/cleaned/data_cleaned_tagged.parquet")
-
+INPUT_PATH:Path = config["DL"]["tabular_path"]
+RANDOM_STATE = config["DL"]["random_state"]
+PANO_PATH:Path = config["DL"]["dl_path"]
+TEST_SIZE = config["DL"]["test_size"]
+VAL_SIZE = config["DL"]["val_size"]
+CRS = config["projection"]["crs"]
+FEATURES = config["features_keep"]
+for val in ["geometry","dep","zone_id","pop_density"]:
+    while val in FEATURES:
+        FEATURES.remove(val)
 TARGET = "pop_density"
 
-FEATURES = [
-    # BPE
-    "schools_density",
-    "shops_density",
-    "health_density",
-    "equip_score_density",
-    # TOPO
-    "total_footprint_area_density",
-    "total_building_area_density",
-    "mean_height",
-    "mean_nb_floors",
-    "residential_ratio",
-    "activity_ratio",
-    "built_density",
-    # Orange
-    #"pop_stock",
-    "hour",
-    # SIRENE
-    "nb_companies_density",
-    "workers_density",
-    "activity_diversity",
-    "tertiary_ratio",
-    # OSM
-    "poi_density",
-    "nb_restaurants_density",
-    "nb_transports_density",
-    "nb_leisure_density",
-    "road_length_density",
-    "primary_road_ratio",
-    "connectivity",
-]
 
-GROUP_MAP = {
-        "random": None,
-        "dep": "nb_dep",
-        "region": "name_reg"}
+def only_zones_with_svi()->List[str]:
+    """Returns a list of zones having SVI"""
+    all_files_names:List[str]|None = os.listdir(PANO_PATH)
+    #print(len(all_files_names))
+    zones_of_interest:List[str] = []
+    for index in range(len(all_files_names)):
+        if "iris_" in all_files_names[index]:
+            zone_code:List[str] = [str(x) for x in all_files_names[index].split("_") if x.isdigit()]
+            zones_of_interest.append(zone_code[0])
+    #print(len(zones_of_interest))
+    df:pd.DataFrame = pd.DataFrame({'zone_id':zones_of_interest})
+    #df.to_csv("data/cleaned/list_iris_with_images.csv",index=False)
+    return zones_of_interest
 
-CRS = 2154
-RANDOM_STATE = 42
-TEST_SIZE = 0.3
+def load_split_data()-> tuple[pd.DataFrame,pd.DataFrame,pd.DataFrame]:
+    """Loads either the train data or the test data"""
+    group_col = dep
+
+
+    df:pd.DataFrame = pd.read_parquet(INPUT_PATH)
+    df["zone_id"] = df["zone_id"].astype(str)
+    #print(len(df))
+    #print(len(only_zones_with_svi()))
+    mask = df["zone_id"].isin(only_zones_with_svi())
+    #print("len mask :", len(mask[mask==True]))
+    df = df[mask].reset_index(drop=True)
+    df = df.fillna(0)
+    """
+    X:np.ndarray = df.drop(columns=["zone_id", "pop_density"]).values.astype(np.float32)
+    Y:np.ndarray = df["density"].values.astype(np.float32).reshape((-1,1))
+    """
+
+    df["department"] = df["dep"]
+
+    splitter = GroupShuffleSplit(n_splits=1, test_size=TEST_SIZE, random_state=RANDOM_STATE)
+    train_idx, test_idx = next(splitter.split(df, groups=df["department"]))
+    train_df = df.iloc[train_idx].reset_index(drop=True)
+    test_df = df.iloc[test_idx].reset_index(drop=True)
+
+    splitter = GroupShuffleSplit(n_splits=1, test_size=VAL_SIZE, random_state=RANDOM_STATE)
+    train_id, val_id = next(splitter.split(train_df, groups=train_df["department"]))
+    val_df = train_df.iloc[val_id].reset_index(drop=True)    
+    train_df = train_df.iloc[train_id].reset_index(drop=True)
+
+    #print("Nombre total :", len(df))
+    print("Length train set :", len(train_df))
+    print("Length train set :", len(val_df))
+    print("Length test set :", len(test_df))
+    
+    """
+    print("TRAIN")
+    print(train_df["pop_density"].describe())
+
+    print("TEST")
+    print(test_df["pop_density"].describe())
+    """
+    return train_df.reset_index(drop=True),val_df.reset_index(drop=True), test_df.reset_index(drop=True)
+
+
 
 def load_data_with_split(path: Path) -> pd.DataFrame:
     """Load dataset with precomputed splits"""
@@ -119,10 +152,8 @@ def get_split(df: pd.DataFrame, mode: str) -> tuple[pd.DataFrame,
     return X_train, X_test, y_train, y_test, id_train, id_test, groups
 
 
-
 if __name__ == "__main__":
-
-    merged = load_data_with_split(INPUT_PATH)
-    X_train, X_test, y_train, y_test, ids_train, ids_test, groups = get_split(merged,mode="region")
-
+    
+    #merged = load_data_with_split(INPUT_PATH)
+    #X_train, X_test, y_train, y_test, ids_train, ids_test, groups = get_split(merged,mode="region")
     print("Data ready for modelling")

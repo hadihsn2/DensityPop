@@ -2,6 +2,7 @@
 features_topo.py
 """
 from typing import List,Dict
+from shapely.geometry import box
 import geopandas as gpd
 import pandas as pd
 from pathlib import Path
@@ -10,7 +11,7 @@ with open("config/svi_config.yaml", "r") as file:
     config = yaml.safe_load(file)
 
 INPUT_PATH:Path = Path(config["preprocessing"]["topo"]["inter_path"])
-OUTPUT_PATH = config["preprocessing"]["topo"]["inter_path"]
+OUTPUT_PATH = config["preprocessing"]["topo"]["inter_path_csv"]
 DEPARTMENTS:List[int] = config["preprocessing"]["topo"]["departments"]
 CRS = config["projection"]["crs"]
 IRIS_INPUT_PATH = Path(config["preprocessing"]["iris"]["output_path"])
@@ -22,7 +23,7 @@ def load_topo(dep : int) -> gpd.GeoDataFrame :
     if dep==96:
         dep_str="R94"
     else :
-        dep_str = str(dep).zfill(2)
+        dep_str = str(dep)
     path = Path(str(INPUT_PATH).format(dep=dep_str))
     if not path.exists():
         raise FileNotFoundError(f"Bd_TOPO does not exist at {path}")
@@ -43,11 +44,14 @@ def filter_iris_by_dep(iris: gpd.GeoDataFrame,
     """
     topo = topo.to_crs(CRS)
     iris = iris.to_crs(CRS)
-    iris_to_keep:gpd.GeoDataFrame = gpd.clip(iris, topo, keep_geom_type=True) 
-    iris_to_keep = iris_to_keep[iris_to_keep.geometry.type == "Polygon"]
-    initial_ids:List[int] = iris_to_keep.index.tolist().copy()
-    print("IRIS filtered correctly!")
-    return iris[iris.index.isin(initial_ids)].reset_index(drop=True)
+    total_bounds = topo.total_bounds
+    department_extent = box(total_bounds[0],
+                            total_bounds[1],
+                            total_bounds[2],
+                            total_bounds[3])
+    iris_to_keep: gpd.GeoDataFrame = iris[iris.intersects(department_extent)].copy()
+    print(f"{len(iris_to_keep)} IRIS kept")
+    return iris_to_keep.reset_index(drop=True)
 
 def build_iris_area(iris: gpd.GeoDataFrame) -> pd.DataFrame:
     df= iris[["zone_id"]].copy()
@@ -142,7 +146,7 @@ def export_new_topo(dep: int, df : pd.DataFrame)-> None:
         dep_str = str(dep).zfill(2)
     path : Path = Path(str(output_path).format(dep=dep_str))
     path.parent.mkdir(parents=True, exist_ok=True)
-    df.to_parquet(path, compression="brotli")
+    df.to_csv(path, index=False, encoding="utf-8",sep=",")
     print(f"New BD TOPO for dep {dep_str} exported to {output_path}")
 
 if __name__=="__main__":

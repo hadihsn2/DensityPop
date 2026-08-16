@@ -54,7 +54,9 @@ def clean_iris(gdf : gpd.GeoDataFrame) -> gpd.GeoDataFrame :
 def export_iris(output_path : Path, gdf : gpd.GeoDataFrame) -> None :
     """Exports the iris dataset"""
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    gdf.to_parquet(output_path,compression="brotli",engine="auto")
+    gdf.to_parquet(output_path)
+    output_path_gpkg = output_path.parent / f"iris_cleaned.gpkg" 
+    gdf.to_file(output_path_gpkg, driver="GPKG")
     print(f"The new IRIS exported to {output_path}")
 
 if __name__=="__main__":

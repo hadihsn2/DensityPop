@@ -1,16 +1,15 @@
 """
 merge_data.py
 
-Merges all .parquet (OSM, SIRENE, ORANGE, BPE, IRIS, BD_TOPO) into a unique parquet"""
+Merges all .parquet (OSM, SIRENE, ORANGE, BPE, IRIS, TOPO) into a unique parquet"""
 
-
+from typing import List
 import geopandas as gpd
 import pandas as pd
 from pathlib import Path
 import yaml
 with open("config/svi_config.yaml", "r") as file:
     config = yaml.safe_load(file)
-
 
 CRS = config["projection"]["crs"]
 INPUT_PATHS = config["preprocessing"]["merge"]["input_paths"]
@@ -81,13 +80,13 @@ def export_data(gdf : gpd.GeoDataFrame)-> None:
     print(f"Data exported to {output_geo.parent.name}")
 
 if __name__=="__main__":
-    iris_path = next((p for p in INPUT_PATHS if "iris" in p.parts), None)
+    iris_path = next((p for p in INPUT_PATHS if "iris" in Path(p).parts), None)
     if iris_path is None:
         raise FileNotFoundError("No IRIS path found in INPUT_PATHS")
 
-    other_paths = [p for p in INPUT_PATHS if p != iris_path]
+    other_paths:List[Path] = [Path(p) for p in INPUT_PATHS if p != iris_path]
 
-    iris      = load_iris(iris_path)
+    iris      = load_iris(Path(iris_path))
     data_list = [load_data(p) for p in other_paths]
     names     = [p.parent.name for p in other_paths]
 

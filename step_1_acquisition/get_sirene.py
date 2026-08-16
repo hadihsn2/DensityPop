@@ -4,7 +4,7 @@ get_sirene.py
 Downloads the full SIRET stock file from data.gouv.fr (no API key needed), for 
 all france
 """
-
+import os
 import requests
 from pathlib import Path
 import zipfile
@@ -55,4 +55,4 @@ if __name__ == "__main__":
     download_siret_stock(URL, ZIP_PATH, Path(OUTPUT_PATH))
     sirene_output_path:Path = Path(OUTPUT_PATH) / Path(ZIP_PATH)
     unzip_file(sirene_output_path, Path(OUTPUT_PATH))
-    sirene_output_path.rename(FILENAME)
+    os.rename(sirene_output_path,FILENAME)

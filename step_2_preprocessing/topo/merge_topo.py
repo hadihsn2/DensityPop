@@ -10,8 +10,8 @@ import yaml
 with open("config/svi_config.yaml", "r") as file:
     config = yaml.safe_load(file)
 
-INPUT_PATH:Path = Path(config["preprocessing"]["topo"]["inter_path"])
-OUTPUT_PATH = config["preprocessing"]["topo"]["output_path"]
+INPUT_PATH:Path = Path(config["preprocessing"]["topo"]["inter_path_csv"])
+OUTPUT_PATH = Path(config["preprocessing"]["topo"]["output_path"])
 DEPARTMENTS:List[int] = config["preprocessing"]["topo"]["departments"]
 CRS = config["projection"]["crs"]
 
@@ -25,7 +25,7 @@ def load_topo(dep : int) -> pd.DataFrame :
     if not path.exists():
         raise FileNotFoundError(f"Bd_TOPO does not exist at {path}")
     print(f"Loading BD_TOPO from {path}\n")
-    return pd.read_parquet(path)
+    return pd.read_csv(path)
 
 def merge_all() -> pd.DataFrame :
     dfs = []

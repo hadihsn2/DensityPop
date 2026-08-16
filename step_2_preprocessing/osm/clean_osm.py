@@ -19,7 +19,9 @@ CRS = config["projection"]["crs"]
 POIS_COLS:List[str]  = config["preprocessing"]["osm"]["columns_of_interest_pois"]
 ROADS_COLS:List[str]  = config["preprocessing"]["osm"]["columns_of_interest_roads"]
 AMENITY_KEEP = config["preprocessing"]["osm"]["pois_keep"]
+"""
 HIGHWAY_KEEP = config["preprocessing"]["osm"]["roads_keep"]
+"""
 
 
 def load_iris_bbox(iris_path: Path) -> tuple:

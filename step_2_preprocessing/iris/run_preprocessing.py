@@ -10,7 +10,7 @@ from pathlib import Path
 
 SCRIPTS : list[Path] = [
     Path("step_2_preprocessing/iris/clean_iris.py"),
-    Path("step_2_preprocessing/iris/features_iris.py"),
+    #Path("step_2_preprocessing/iris/features_iris.py"),
     #Path("step_2_preprocessing/topo/extract_topo.py"),
     #Path("step_2_preprocessing/topo/clean_topo.py"),
     #Path("step_2_preprocessing/topo/features_topo.py"),
