@@ -39,11 +39,15 @@ venv/
 env/
 ENV/
 .venv/
+.vscode
 
 # Ignore common system files
 *.DS_Store
 *.swp
 *.bak
+
+# Ignore cache file
+cache/
 
 # Configuration files # except yaml
 *.env
