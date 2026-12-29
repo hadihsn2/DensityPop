@@ -1,6 +1,8 @@
 ---
 projection:
   crs: 2154
+projection_api:
+  crs: 4326
 
 ######################################
 # Step 1 : data acquisition
@@ -70,6 +72,8 @@ acquisition:
       columns_of_interest: 
         - geometry
         - select
+        - UU2020
+    iris_to_keep: data/raw/svi/iris_uu2020_v2.parquet
     dict: 
       input_path: data/raw/orange/BD_OrangeFluxVision_mars2025/BD_OrangeFluxVision_mars2025/Documentation_17478694/Dico_Iris2021_Lev1_2_3_original_retreat_jb.xlsx
       columns_of_interest: 
@@ -156,7 +160,7 @@ preprocessing:
         - Lev3_NE_ID
         - INSEE_COM
       sheet_name : Dico_Iris2021_Lev1_2_3_original
-    visitors: false
+    keep_domestic_numbers_only: true
     keep_col: [pop_density, zone_id, dep]
   topo:
     input_path: data/raw/topo/topo_D0{dep}/BDTOPO_3-5_TOUSTHEMES_GPKG_LAMB93_D0{dep}_2025-12-15/BDTOPO/1_DONNEES_LIVRAISON_2025-12-00078/BDT_3-5_GPKG_LAMB93_D0{dep}_ED2025-12-15/BDT_3-5_GPKG_LAMB93_D0{dep}-ED2025-12-15.gpkg
@@ -204,7 +208,7 @@ preprocessing:
     highway_tags : ["motorway", "trunk", "primary", "secondary","motorway_link", "trunk_link", "primary_link", "secondary_link"]
   merge:
     input_paths:
-      - data/cleaned/iris/iris_cleaned.parquet
+      - data/cleaned/iris/iris_cleaned.gpkg
       - data/cleaned/sirene/sirene_cleaned.parquet
       - data/cleaned/topo/topo_cleaned.parquet
       - data/cleaned/orange/orange_day_cleaned.parquet
@@ -212,6 +216,11 @@ preprocessing:
       - data/cleaned/osm/osm_cleaned.parquet
     output_path_geo: data/cleaned/geodata_cleaned.parquet
     output_path_ml: data/cleaned/data_cleaned.parquet
+    columns_to_km2: [nb_companies_density, workers_density, 
+      activity_diversity, total_building_volume_density, pop_density, admin_density,
+      transport_density, tourism_density, schools_density, shops_density, health_density,
+      equip_score_density, poi_density, nb_restaurants_density,nb_transports_density,
+      nb_leisure_density, road_length_density,connectivity] 
   variables_study:
     corr_matrix_path: data/correlations/correlation_matrix_features.png
     features_correlated: data/correlations/features_highly_correlated.csv
@@ -248,17 +257,15 @@ features:
 features_keep: # After correlation study 
 # IRIS
   - zone_id
-  - geometry #(of the territory) Only in geodata
+  #- geometry #(of the territory) Only in geodata
   # BPE
   - transport_density
-  - tourism_density
   - schools_density
   - health_density
   - equip_score_density
   # SIRENE (SIRET)
   - workers_density
   - activity_diversity
-  - tertiary_ratio
   # TOPO
   - total_building_volume_density
   - residential_ratio
@@ -295,7 +302,7 @@ INPUT_PATHS:
     path : data/raw/orange/BD_OrangeFluxVision_mars2025/BD_OrangeFluxVision_mars2025/Dataset Population_10157184
     key_word : Pop_ActiviteHab_Level3 # The mean of people per day over the last 14days for a whole week 
     columns : ["Type", "ZoneActiviteHab", "Volume"]
-    visitors : False
+    visitors : true
     output_dir : data/raw/svi/dl_step/orange_per_zone.csv
 
 API :
@@ -306,8 +313,8 @@ API :
   random_seed: 42   
   # API configuration
   api_base_url : https://api.panoramax.xyz/api
-  api_timeout_seconds : 30
-  api_retry_max_attempts : 6
+  api_timeout_seconds : 10
+  api_retry_max_attempts : 1
   api_retry_delay_seconds : 2.0
   api_delay_between_dl : 0.3    # pause between 2 requests
   api_search_factor : 10     # on demande NB_IMAGES × ce facteur à l'API
@@ -329,37 +336,52 @@ SVI:
   input_path : data/raw/svi/acquisition_step/images
   resized_path : data/raw/svi/acquisition_step/resized_images
   wanted_size : 640
-  visitors : false # visitors : type 1
+  visitors : true # visitors : type 1
   mode : train # or test
 
 
+MAP:
+  orange_path: data/raw/orange/BD_OrangeFluxVision_mars2025/BD_OrangeFluxVision_mars2025/Documentation_17478694/Level_3_IrisRegroupes_epsg4326.geojson
+  grid_200: data/raw/admin_boundaries/grille200m_metropole_shp/grille200m_metropole.shp
+  predicted_orange: data/predictions/svi/full_dataset_predictions.csv
+  real_orange: data/predictions/svi/full_dataset_predictions.csv 
+  output_map: data/map
 
-################
-################
-# If resnet18 -> pooling mean (attention test  later) + freeze false
-################
-################
+  geometry_prediction_id: "NE_ID"
+  geometry_real_id: "NE_ID"
+  prediction_id: "zone_id"
+  real_id: "zone_id"
+  prediction_value: "y_pred"
+  real_value: "y_true"
+
 DL:
   backbone: 
-    name : resnet18 # dinov2 vit_b16 resnet18...
-    freeze: false # /!\ false if resnet18
-    pooling: mean  # or mean attention
-    base_width: 32 # Used if name=resnet18. 64=standard size, 32=reduced
+    name : dinov2 # dinov2 vit_b16 resnet18...
+    freeze: true # /!\ false if resnet18
+    pooling: attention  # or mean attention
+    base_width: 64 # Used if name=resnet18. 64=standard size, 32=reduced
+  
   use_images : true # Should the model uses images ?
+  use_tabular: true # Should the model uses tabular data ?
+  
   dl_path : data/raw/svi/dl_step
   tabular_path : data/raw/svi/dl_step/tabular_data.parquet
-  mode : train # test
-  patience: 20
+  
+  mode : test # test or train
+  
+  patience: 10
   size_image: 224
   imagenet :
     mean: [0.485, 0.456, 0.406]
     std: [0.229, 0.224, 0.225]
   random_state: 42
-  seed_init: 3
-  test_size : 0.3
-  val_size: 0.15
+  
+  seed_init: 6
+  
+  test_size : 0.1
+  val_size: 0.16
   batch_size : 32
-  n_epochs : 200
+  n_epochs : 120
   metrics : data/predictions/svi/metrics
   models : data/predictions/svi/models # best model of all sessions
   experiments : data/predictions/svi/experiments # 1 dir per train session including epoch, train_loss, val_loss, mae, r2 ...

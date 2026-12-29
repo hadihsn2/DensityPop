@@ -12,4 +12,3 @@ seaborn
 tzdata
 opencv-python
 PIL
-...

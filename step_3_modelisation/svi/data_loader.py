@@ -40,16 +40,23 @@ class DLDataLoader(Dataset):
         self.iris_ids:pd.Series = self.df["zone_id"]
         
         # Features normalisation
-        self.features:np.ndarray = self.df.drop(columns=["zone_id", "pop_density", "dep" ,"department"]).values.astype(np.float32)
-        metrics_path:Path = Path(f"{self.config['DL']['metrics']}")
-        metrics_path.mkdir(parents=True,exist_ok=True)
-        if self.mode == "train":
-            features_scaler = StandardScaler().fit(self.features)
-            self.features = features_scaler.transform(self.features)
-            joblib.dump(features_scaler, metrics_path / "tabular_scaler.pkl")
-        else: 
-            features_scaler = joblib.load(metrics_path / "tabular_scaler.pkl")
-            self.features = features_scaler.transform(self.features)
+        USE_TABULAR: bool = self.config["DL"].get("use_tabular", True)
+        if USE_TABULAR:
+            self.features:np.ndarray = self.df.drop(columns=["zone_id", "pop_density", "dep", "UU2020"]).values.astype(np.float32)
+            metrics_path:Path = Path(f"{self.config['DL']['metrics']}")
+            metrics_path.mkdir(parents=True,exist_ok=True)
+            scaler_path: Path = metrics_path / "tabular_scaler.pkl"
+            if self.mode == "train":
+                features_scaler: StandardScaler = StandardScaler().fit(self.features)
+                self.features = features_scaler.transform(self.features)
+                joblib.dump(features_scaler, scaler_path)
+            else: 
+                features_scaler: StandardScaler = joblib.load(scaler_path)
+                self.features = features_scaler.transform(self.features)
+        else:
+            self.features = np.empty(
+                (len(self.df), 0),
+                dtype=np.float32)
         """
         print(self.df.columns)
         print(self.features.shape)
@@ -59,8 +66,8 @@ class DLDataLoader(Dataset):
         """
         print("\n",self.df["pop_density"].describe(),"\n")
         """
-        #self.targets:np.ndarray = np.log1p(self.df["pop_density"].values)
-        self.targets:np.ndarray = self.df["pop_density"].values.astype(np.float32) # without normalisation
+        self.targets:np.ndarray = np.log1p(self.df["pop_density"].values)
+        #self.targets:np.ndarray = self.df["pop_density"].values.astype(np.float32) # without normalisation
         """
         print("Target min :", self.targets.min())
         print("Target max :", self.targets.max())
@@ -111,10 +118,17 @@ class DLDataLoader(Dataset):
         """Accessing to an element"""
         iris_id:str = str(self.iris_ids.iloc[idx])
         
-        if self.image_exists_in_area(iris_id):
-            images:Tensor = self.load_images(iris_id)
+        if self.config["DL"]["use_images"]:
+            if self.image_exists_in_area(iris_id):
+                images = self.load_images(iris_id)
+            else:
+                images = torch.zeros(
+                (self.config["API"]["nb_images_per_iris"],
+                    3,
+                    self.dim_image,
+                    self.dim_image))
         else:
-            images:Tensor = torch.zeros((self.config["API"]["nb_images_per_iris"], 3, self.dim_image, self.dim_image)) # (nb_images_per_zone, RGB, Height, Width)
+            images = torch.empty(0)
         features:Tensor = torch.tensor(self.features[idx],
                                        dtype=torch.float32)
         target:Tensor = torch.tensor(self.targets[idx],

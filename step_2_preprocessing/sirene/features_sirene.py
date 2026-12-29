@@ -121,6 +121,7 @@ def create_features(sirene: gpd.GeoDataFrame,
     iris_features = iris_features.drop(columns=["geometry"]).copy()
     print(f"Features created : {len(iris_features)} IRIS, {iris_features.shape[1]} columns")
     print(f"Columns : {iris_features.columns.tolist()}")
+    iris_features["activity_diversity"] = iris_features["activity_diversity"].clip(lower=0)
     return iris_features
 
 def export_features(df: pd.DataFrame, output_path: Path) -> None:

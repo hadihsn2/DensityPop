@@ -22,7 +22,7 @@ IRIS_INPUT_PATH = Path(config["preprocessing"]["iris"]["output_path"])
 DICT_PATH = Path(config["preprocessing"]["orange"]["dict"]["input_path"])
 COLUMNS_OF_INTEREST_DICT = config["preprocessing"]["orange"]["dict"]["columns_of_interest"]
 SHEET_NAME_DICT = config["preprocessing"]["orange"]["dict"]["sheet_name"]
-VISITORS:bool = config["preprocessing"]["orange"]["visitors"]
+KEEP_DOMESTIC_NUMBERS_ONLY:bool = config["preprocessing"]["orange"]["keep_domestic_numbers_only"]
 CRS = config["projection"]["crs"]
 IRIS_INPUT_PATH = Path(config["preprocessing"]["iris"]["output_path_gpkg"])
 KEEP_COL:List[str] = config["preprocessing"]["orange"]["keep_col"]
@@ -69,7 +69,7 @@ def load_orange_data(index:int)->pd.DataFrame:
     """Loads a specific orange dataset"""
     path:Path = Path(str(INPUT_PATH).format(day=index))
     df = pd.read_csv(path, sep=";", usecols=COLUMNS_OF_INTEREST)
-    if not VISITORS:
+    if KEEP_DOMESTIC_NUMBERS_ONLY:
         df = df[df["Type"]==0].copy().reset_index(drop=True)
     df["ZoneActiviteHab"] = df["ZoneActiviteHab"].astype(str).copy()
     print("Orange dataset loaded correctly!")
@@ -96,7 +96,7 @@ def orange_data_per_zone(zones:pd.DataFrame,
         temp_value:int = 0
         for id_lev_1 in range(len(list_orange_data)):
             mask:pd.Series = list_orange_data[id_lev_1]["ZoneActiviteHab"].isin([orange_zones["Lev3_NE_ID"].iloc[id_lev_0]])
-            if len(mask.unique())==1:
+            if not mask.any():
                 continue
             mask_index:int = mask[mask == True].index[0]
             zone_stock:int = list_orange_data[id_lev_1]["Volume"].iloc[mask_index]
@@ -108,6 +108,7 @@ def orange_data_per_zone(zones:pd.DataFrame,
     orange_zones = orange_zones.rename(columns={"Lev3_NE_ID":"zone_id"})
     orange_zones = orange_zones.merge(iris_area, on="zone_id", how="left")
     area = orange_zones["area_m2"].replace(0, float("nan"))
+    orange_zones["stock"] = orange_zones["stock"] / 7
     orange_zones["pop_density"] = orange_zones["stock"] / area
     final_orange = iris.merge(orange_zones,on="zone_id",how="left")
     final_orange = final_orange.fillna(0)

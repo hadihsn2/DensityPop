@@ -3,11 +3,14 @@ deep_learning.py
 
 Main pipeline for DL analysis
 """
-import yaml
-with open("config/svi_config.yaml", "r") as file:
-    config = yaml.safe_load(file) 
 
 import os
+import yaml
+
+CONFIG_PATH = os.environ.get("SVI_CONFIG", "config/svi_config.yaml")
+with open(CONFIG_PATH, "r") as file:
+    config = yaml.safe_load(file)
+
 import random
 from typing import Dict, List
 from abc import ABC, abstractmethod
@@ -15,21 +18,26 @@ from pathlib import Path
 import json
 import numpy as np
 import pandas as pd
+import geopandas as gpd
 from sklearn.model_selection import train_test_split, GroupShuffleSplit
-from sklearn.metrics import mean_absolute_error, r2_score
+from sklearn.metrics import mean_absolute_error, mean_squared_error,r2_score
 import torch
 import torch.nn as nn
 from torch import Tensor
 from torchvision.models import vit_b_16, ViT_B_16_Weights
 from torch.utils.data import DataLoader
 #from vit_pytorch import ViT
-from step_3_modelisation.svi.data_loader import DLDataLoader
+from data_loader import DLDataLoader
 from cnn_backbone import ResNet18Backbone
 from torch.utils.tensorboard import SummaryWriter
+from datetime import datetime
+import time
 
 # Variables from config file
 PANO_PATH:Path = config["DL"]["dl_path"]
 TABULAR_PATH:Path = config["DL"]["tabular_path"]
+VARIABLES_TO_KEEP=config["features_keep"]
+IRIS_TO_KEEP=config["acquisition"]["svi"]["iris_to_keep"]
 MODE:str = config["DL"]["mode"]
 RANDOM_STATE = config["DL"]["random_state"]
 SEED_INIT = config["DL"].get("seed_init", 42) 
@@ -42,20 +50,36 @@ BATCH_SIZE = config["DL"]["batch_size"]
 RESULTS_DIR = config["DL"]["experiments"]
 N_EPOCHS = config["DL"]["n_epochs"]
 USE_IMAGES:bool = config["DL"]["use_images"]
+USE_TABULAR:bool = config["DL"]["use_tabular"]
 LIST_DIR:List[str] = [config["DL"]["models"],
                       config["DL"]["experiments"]]
 BASE_MODEL_NAME:str = config["DL"]["backbone"]["name"]
 POOLING:str = config["DL"]["backbone"]["pooling"]
 FREEZE_BACKBONE:bool = config["DL"]["backbone"]["freeze"]
 SIZE_IMAGE:int = config["DL"]["size_image"]
+SEED : int = config["DL"]["seed_init"]
 DEVICE:torch.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-MODEL_ID = f"{BASE_MODEL_NAME}"
-if USE_IMAGES:
-    MODEL_ID += "_svi"
+modalities: List[str] = []
+
+if USE_TABULAR and USE_IMAGES:
+    modalities.append("tabular_images")
+    if BASE_MODEL_NAME == "resnet18":
+        modalities.append(f"{BASE_MODEL_NAME}_{BASE_WIDTH}_{POOLING}")
+    else:
+        modalities.append(f"{BASE_MODEL_NAME}_{POOLING}")
+elif USE_TABULAR:
+    modalities.append("tabular")
+elif USE_IMAGES:
+    modalities.append("images")
+    if BASE_MODEL_NAME == "resnet18":
+        modalities.append(f"{BASE_MODEL_NAME}_{BASE_WIDTH}_{POOLING}")
+    else:
+        modalities.append(f"{BASE_MODEL_NAME}_{POOLING}")
 else:
-    MODEL_ID += "_tabular"
-MODEL_ID += f"_{POOLING}"
+    raise ValueError("At least one modality must be enabled (images or tabular data)")
+
+MODEL_ID: str = "_".join(modalities)
 
 def exp_number() -> int:
     path = Path(config["DL"]["experiments"])
@@ -81,10 +105,11 @@ def only_zones_with_svi()->List[str]:
     all_files_names:List[str]|None = os.listdir(PANO_PATH)
     #print(len(all_files_names))
     zones_of_interest:List[str] = []
-    for index in range(len(all_files_names)):
-        if "iris_" in all_files_names[index]:
-            zone_code:List[str] = [str(x) for x in all_files_names[index].split("_") if x.isdigit()]
-            zones_of_interest.append(zone_code[0])
+    for folder in Path(PANO_PATH).glob("iris_*"):
+        image_paths = list(folder.glob("*.jpg"))
+        if len(image_paths) == 8:
+            zone_code = folder.name.replace("iris_", "")
+            zones_of_interest.append(zone_code)
     #print(len(zones_of_interest))
     df:pd.DataFrame = pd.DataFrame({'zone_id':zones_of_interest})
     df.to_csv("data/cleaned/list_iris_with_images.csv",index=False)
@@ -92,8 +117,12 @@ def only_zones_with_svi()->List[str]:
         
 def load_split_data()-> tuple[pd.DataFrame,pd.DataFrame,pd.DataFrame]:
     """Loads either the train data or the test data"""
-    df:pd.DataFrame = pd.read_parquet(TABULAR_PATH)
+    df:pd.DataFrame = pd.read_parquet(TABULAR_PATH, columns=VARIABLES_TO_KEEP)
     df["zone_id"] = df["zone_id"].astype(str)
+    uu_mapping = pd.read_parquet(IRIS_TO_KEEP)
+    uu_mapping["NE_ID"] = uu_mapping["NE_ID"].astype(str)  
+    uu_mapping = uu_mapping.drop(columns=["geometry", "geometry_bbox"])
+    df = df.merge(uu_mapping[["NE_ID", "UU2020"]],left_on="zone_id",right_on="NE_ID", how="inner", validate="one_to_one")
     #print(len(df))
     #print(len(only_zones_with_svi()))
     mask = df["zone_id"].isin(only_zones_with_svi())
@@ -105,15 +134,13 @@ def load_split_data()-> tuple[pd.DataFrame,pd.DataFrame,pd.DataFrame]:
     Y:np.ndarray = df["density"].values.astype(np.float32).reshape((-1,1))
     """
 
-    df["department"] = df["dep"]
-
     splitter = GroupShuffleSplit(n_splits=1, test_size=TEST_SIZE, random_state=RANDOM_STATE)
-    train_idx, test_idx = next(splitter.split(df, groups=df["department"]))
+    train_idx, test_idx = next(splitter.split(df, groups=df["UU2020"]))
     train_df = df.iloc[train_idx].reset_index(drop=True)
     test_df = df.iloc[test_idx].reset_index(drop=True)
 
     splitter = GroupShuffleSplit(n_splits=1, test_size=VAL_SIZE, random_state=RANDOM_STATE)
-    train_id, val_id = next(splitter.split(train_df, groups=train_df["department"]))
+    train_id, val_id = next(splitter.split(train_df, groups=train_df["UU2020"]))
     val_df = train_df.iloc[val_id].reset_index(drop=True)    
     train_df = train_df.iloc[train_id].reset_index(drop=True)
 
@@ -136,6 +163,9 @@ def set_seed(seed: int) -> None:
     np.random.seed(seed)
     torch.manual_seed(seed)
     torch.cuda.manual_seed_all(seed)
+
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
 
 class Backbone(nn.Module, ABC):
     """Abstract class for all image backbones"""
@@ -164,8 +194,8 @@ class ViTBackbone(Backbone):
 class DinoBackbone(Backbone):
     def __init__(self):
         super().__init__()
-        self.embedding_dim = 1536
-        self.model = torch.hub.load('facebookresearch/dinov2', 'dinov2_vitg14')
+        self.embedding_dim = 384
+        self.model = torch.hub.load('facebookresearch/dinov2', 'dinov2_vits14')
     def forward(self, images:Tensor)->Tensor:
         embeddings:Tensor = self.model(images)
         return embeddings
@@ -199,59 +229,99 @@ class ImagePooling(nn.Module):
 
 class PopulationDensityModel(nn.Module):
     """Class manages different data to population density prediction"""
-    def __init__(self, backbone:Backbone, n_features:int, use_images:bool=False)->None:
+    def __init__(self, backbone:Backbone, n_features:int, 
+                 use_images:bool=False, use_tabular:bool=True)->None:
         
         super().__init__()
 
         self.use_images:bool = use_images
+        self.use_tabular:bool = use_tabular
+
+        if not self.use_images and not self.use_tabular:
+            raise ValueError("At least one modality must be enabled")
         
-        self.tabular_mlp:nn.Sequential = nn.Sequential(
-            nn.Linear(n_features,64),
-            nn.ReLU(),
-            nn.Linear(64,128),
-            nn.ReLU())
+        if self.use_tabular:
+            self.tabular_mlp: nn.Sequential = nn.Sequential(
+                nn.Linear(n_features, 64),
+                nn.ReLU(),
+                nn.Linear(64, 128),
+                nn.ReLU()
+            )
         
         self.backbone:Backbone = backbone
-        if FREEZE_BACKBONE:
-            for parameter in self.backbone.parameters():
-                parameter.requires_grad = False
-            if BASE_MODEL_NAME == "vit_b16":
-                for parameter in self.backbone.model.encoder.layers[-2:].parameters():
-                    parameter.requires_grad = True
-            elif BASE_MODEL_NAME == "dinov2":
-                pass
+        if self.use_images:
+            if FREEZE_BACKBONE:
+                for parameter in self.backbone.parameters():
+                    parameter.requires_grad = False
+                if BASE_MODEL_NAME == "vit_b16":
+                    for parameter in self.backbone.model.encoder.layers[-2:].parameters():
+                        parameter.requires_grad = True
+                elif BASE_MODEL_NAME == "dinov2":
+                    pass
 
         self.image_embedding_dim:int = self.backbone.embedding_dim
         self.image_pooling:ImagePooling = ImagePooling(method=POOLING,embedding_dim=self.image_embedding_dim)
 
-        input_dim:int = 128
+        input_dim:int = 0
         if self.use_images:
-            input_dim += self.image_embedding_dim 
-            self.final_mlp:nn.Sequential = nn.Sequential(
-                        nn.Linear(input_dim, 256), nn.ReLU(), nn.Dropout(0.3),
-                        nn.Linear(256, 64), nn.ReLU(), nn.Dropout(0.2),
-                        nn.Linear(64, 1))
-        else:
-            self.final_mlp:nn.Sequential = nn.Sequential(
+            input_dim += self.image_embedding_dim
+        if self.use_tabular:
+            input_dim += 128
+
+        self.final_mlp:nn.Sequential = nn.Sequential(
                                     nn.Linear(input_dim, 256),
                                     nn.ReLU(), nn.Dropout(0.3),
                                     nn.Linear(256, 64),
                                     nn.ReLU(),nn.Dropout(0.2),
                                     nn.Linear(64,1))                
         
-    def forward(self, images:Tensor, features:Tensor)->Tensor:
-        tabular_embedding:Tensor = self.tabular_mlp(features)
+    def forward(self, images: Tensor, features: Tensor) -> Tensor:
+        embeddings: List[Tensor] = []
+
+        # Image branch
         if self.use_images:
-            batch_size:int = images.shape[0] 
-            images = images.view(batch_size*8, 3, SIZE_IMAGE, SIZE_IMAGE)
-            image_embeddings:Tensor = self.backbone(images)
-            image_embeddings = image_embeddings.view(batch_size, 8 ,self.image_embedding_dim)
-            pooled_image_embedding:Tensor = self.image_pooling(image_embeddings)
-            fusion_embedding:Tensor = (torch.cat([pooled_image_embedding,
-                                                tabular_embedding], dim=1))
-        else : 
-            fusion_embedding = tabular_embedding
-        prediction:Tensor = self.final_mlp(fusion_embedding)
+
+            batch_size: int = images.shape[0]
+
+            images = images.view(
+                batch_size * 8,
+                3,
+                SIZE_IMAGE,
+                SIZE_IMAGE
+            )
+
+            image_embeddings: Tensor = self.backbone(images)
+
+            image_embeddings = image_embeddings.view(
+                batch_size,
+                8,
+                self.image_embedding_dim
+            )
+
+            pooled_image_embedding: Tensor = self.image_pooling(
+                image_embeddings
+            )
+
+            embeddings.append(pooled_image_embedding)
+
+        # Tabular branch
+        if self.use_tabular:
+
+            tabular_embedding: Tensor = self.tabular_mlp(features)
+
+            embeddings.append(tabular_embedding)
+
+        # Fusion of available modalities
+        if len(embeddings) == 1:
+            fusion_embedding: Tensor = embeddings[0]
+        else:
+            fusion_embedding: Tensor = torch.cat(
+                embeddings,
+                dim=1
+            )
+
+        prediction: Tensor = self.final_mlp(fusion_embedding)
+
         return prediction
 
 def batch_to_device(batch: Dict[str, Tensor],
@@ -271,7 +341,7 @@ def train_one_epoch(model:PopulationDensityModel,
         features:Tensor = batch["features"]
         targets:Tensor = batch["target"]
         predictions:Tensor = model(images,features)
-        loss:Tensor = criterion(predictions.squeeze(), targets)
+        loss:Tensor = criterion(predictions.squeeze(-1), targets)
         optimizer.zero_grad()
         loss.backward()
         optimizer.step()
@@ -281,7 +351,7 @@ def train_one_epoch(model:PopulationDensityModel,
 
 def validate_one_epoch(model:PopulationDensityModel,
                        dataloader:DataLoader,
-                       criterion:nn.Module) -> tuple[float,float,float,float,float]:
+                       criterion:nn.Module) -> tuple[float,float,float, float]:
     """Validates model for 1 epoch only on the validation set"""
     model.eval().to(DEVICE)
     validation_loss:float = 0.0
@@ -294,9 +364,9 @@ def validate_one_epoch(model:PopulationDensityModel,
             features:Tensor = batch["features"]
             targets:Tensor = batch["target"]
             predictions:Tensor = model(images,features)
-            loss:Tensor = criterion(predictions.squeeze(), targets)
+            loss:Tensor = criterion(predictions.squeeze(-1), targets)
             validation_loss += loss.item()
-            all_predictions.extend(predictions.squeeze().detach().cpu().numpy().tolist())
+            all_predictions.extend(predictions.squeeze(-1).detach().cpu().numpy().tolist())
             all_targets.extend(targets.detach().cpu().numpy().tolist())
     """
     print("\nTargets:")
@@ -311,45 +381,110 @@ def validate_one_epoch(model:PopulationDensityModel,
     print(" mean =", np.mean(all_predictions))
     print(" std =", np.std(all_predictions),"\n")
     """
+    all_predictions_original: np.ndarray = np.expm1(all_predictions)
+    all_targets_original: np.ndarray = np.expm1(all_targets)
+
     validation_loss = validation_loss / len(dataloader)
-    r2_log:float = r2_score(all_targets, all_predictions)
-    mae_log:float = mean_absolute_error(all_targets, all_predictions)
+    r2:float = r2_score(all_targets_original, all_predictions_original)
+    mae:float = mean_absolute_error(all_targets_original, all_predictions_original)
+    rmse: float = np.sqrt(
+        mean_squared_error(all_targets_original, all_predictions_original)
+    )
 
-    targets_real = np.expm1(all_targets)
-    predictions_real = np.expm1(all_predictions)
-    r2_real = r2_score(targets_real, predictions_real)
-    mae_real = mean_absolute_error(targets_real, predictions_real)
-    return validation_loss, mae_log, r2_log, r2_real, mae_real
+    return validation_loss, mae, r2, rmse
 
-def evaluate_on_test(model: PopulationDensityModel,
-                      test_loader: DataLoader,
-                      criterion: nn.Module) -> None:
-    """Loads the best model saved and evaluates it once on test set"""
-    model_path = Path(config["DL"]["models"]) / MODEL_ID / "best.pt"
+def evaluate_on_test(model: PopulationDensityModel,test_loader: DataLoader,
+                     criterion: nn.Module) -> None:
+
+    model_path = (
+        Path(config["DL"]["models"])
+        / MODEL_ID
+        / f"seed_{SEED_INIT}"
+        / "best.pt")
+
     if not model_path.exists():
-        raise FileNotFoundError(
-            f"No model trained for {model_path}. You should first train"
-        )
+        raise FileNotFoundError(f"Model not found: {model_path}")
+
     model.load_state_dict(torch.load(model_path, map_location=DEVICE))
     model.to(DEVICE).eval()
 
-    test_loss, mae_log, r2_log, r2_real, mae_real = validate_one_epoch(model, test_loader, criterion)
+    all_predictions_log = []
+    all_targets_log = []
 
-    print("\nFinal evaluation on the test set")
+    test_loss = 0.0
+
+    with torch.no_grad():
+        for batch in test_loader:
+
+            batch = batch_to_device(batch, DEVICE)
+
+            predictions = model(
+                batch["images"],
+                batch["features"]).squeeze(-1)
+
+            targets = batch["target"]
+
+            loss = criterion(predictions, targets)
+            test_loss += loss.item()
+
+            all_predictions_log.extend(
+                predictions.cpu().numpy().tolist())
+
+            all_targets_log.extend(
+                targets.cpu().numpy().tolist())
+
+    y_pred_log = np.array(all_predictions_log)
+    y_true_log = np.array(all_targets_log)
+
+    # Inverse transformation
+    with np.errstate(over="ignore"):
+        y_pred = np.expm1(y_pred_log)
+
+    y_true = np.expm1(y_true_log)
+
+    # Metrics
+    test_loss /= len(test_loader)
+    r2 = r2_score(y_true, y_pred)
+    mae = mean_absolute_error(y_true, y_pred)
+    rmse = np.sqrt(mean_squared_error(y_true, y_pred))
+
     print(f"Test loss = {test_loss:.4f}")
-    print(f"R2 log = {r2_log:.4f}")
-    print(f"MAE log = {mae_log:.4f}")
-    print(f"R2 real  = {r2_real:.4f}")
-    print(f"MAE real = {mae_real:.4f}")
+    print(f"R2 = {r2:.4f}")
+    print(f"MAE = {mae:.4f}")
+    print(f"RMSE = {rmse:.4f}")
 
-    results_dir = Path(config["DL"]["experiments"]) / MODEL_ID
+    # Save predictions
+    test_df = test_loader.dataset.df.reset_index(drop=True)
+
+    predictions_df = pd.DataFrame({
+        "zone_id": test_df["zone_id"],
+        "y_true_log": y_true_log,
+        "y_pred_log": y_pred_log,
+        "y_true": y_true,
+        "y_pred": y_pred
+    })
+
+    results_dir = (
+        Path(config["DL"]["experiments"])
+        / MODEL_ID
+        / f"seed_{SEED_INIT}"
+    )
+
     results_dir.mkdir(parents=True, exist_ok=True)
-    with open(results_dir / "test_results.yaml", "w") as file:
-        yaml.dump({
-            "test_loss": float(test_loss),
-            "r2": float(r2_log),
-            "mae": float(mae_log),
-        }, file)
+
+    predictions_df.to_csv(
+        results_dir / "test_predictions.csv",
+        index=False
+    )
+
+    print(f"Predictions saved in: {results_dir}")
+
+    
+
+def sync_gpu():
+    if torch.cuda.is_available():
+        torch.cuda.synchronize()
+
 
 def train_model(model:PopulationDensityModel,
                 train_loader:DataLoader,
@@ -360,44 +495,66 @@ def train_model(model:PopulationDensityModel,
                 n_exp:int,
                 patience: int) -> None:
     
+    """
     existing_model_dir:Path = Path(config["DL"]["models"]) / MODEL_ID
     existing_model_dir.mkdir(parents=True, exist_ok=True)
-    info_path:Path = existing_model_dir / "info.yaml"
+    
     if info_path.exists():
         with open(info_path, "r") as file:
             best_info:Dict = yaml.safe_load(file)
         best_val_loss:float = best_info["val_loss"]
     else:
         best_val_loss = np.inf
+    """
+    existing_model_dir: Path = (Path(config["DL"]["models"])/ MODEL_ID / f"seed_{SEED_INIT}")
+    existing_model_dir.mkdir(parents=True, exist_ok=True)
+    info_path:Path = existing_model_dir / "info.yaml"
+    best_val_loss:float = np.inf
     metrics_row:Dict = {} #{"epoch": epoch, "train_loss": train_loss, "val_loss": val_loss, "mae": mae, "r2": r2}
     list_metrics:List[Dict] = []
     # Directory path for all sort of results
+    """
     results_dir:Path =  Path(RESULTS_DIR) / Path(MODEL_ID) / f"exp_{n_exp}"
+    """
+    results_dir: Path = (Path(RESULTS_DIR) / MODEL_ID / f"seed_{SEED_INIT}")
+    results_dir.mkdir(parents=True, exist_ok=True)
     writer:SummaryWriter = SummaryWriter(results_dir) # Tensor Board
+
+    start_training = time.perf_counter()
+    start_datetime = datetime.now()
+    if torch.cuda.is_available():
+        torch.cuda.reset_peak_memory_stats()
+    epochs_completed = 0
 
     epochs_without_improvement = 0
     for epoch in range(n_epochs):
+        sync_gpu()
+        start_epoch = time.perf_counter()
         train_loss:float = train_one_epoch(model,
                                            train_loader,
                                            optimizer,
                                            criterion)
-        val_loss, mae_log, r2_log, r2_real, mae_real = validate_one_epoch(model,
+        val_loss, mae, r2, rmse = validate_one_epoch(model,
                                                 val_loader,
                                                 criterion)
+
+        sync_gpu()
+        epoch_time = time.perf_counter() - start_epoch
+        epochs_completed += 1
+        print(f"Epoch time: {epoch_time:.2f} seconds")
+
         print(f"Epoch {epoch+1}/{n_epochs}")
         print(f"Train={train_loss:.4f}")
         print(f"Val={val_loss:.4f}")
-        print(f"MAE_log={mae_log:.4f}")
-        print(f"R2_log={r2_log:.4f}")
-        print(f"MAE_real={mae_real:.4f}")
-        print(f"R2_real={r2_real:.4f}")
+        print(f"MAE={mae:.4f}")
+        print(f"R2={r2:.4f}")
+        print(f"RMSE={rmse:.4f}")
         metrics_row:Dict = {"epoch": int(epoch), 
                             "train_loss": float(train_loss), 
                             "val_loss": float(val_loss), 
-                            "mae_log": float(mae_log), 
-                            "r2_log": float(r2_log),
-                            "mae_real": float(mae_real),
-                            "r2_real": float(r2_real)}
+                            "mae": float(mae), 
+                            "r2": float(r2),
+                            "rmse": float(rmse)}
         list_metrics.append(metrics_row)
 
         if val_loss < best_val_loss:   
@@ -408,26 +565,68 @@ def train_model(model:PopulationDensityModel,
             torch.save(model.state_dict(),model_dir)
             best_info:Dict = {"val_loss": float(val_loss),
                             "epoch": int(epoch),
-                            "mae_log": float(mae_log),
-                            "r2_log": float(r2_log),
-                            "mae_real": float(mae_real),
-                            "r2_real": float(r2_real),
+                            "mae": float(mae),
+                            "r2": float(r2),
+                            "rmse": float(rmse),
                             "nb_experiment": int(n_exp)}
             with open(info_path,"w") as file:
                 yaml.dump(best_info,file)
         else:
             epochs_without_improvement += 1
-        if epochs_without_improvement >= patience:
-            print(f"Early stopping activated at epoch {epoch+1} (patience={patience})")
-            break
 
         # Add metrics into Tensor Board
         writer.add_scalar("Loss/train",train_loss,epoch)
         writer.add_scalar("Loss/val",val_loss,epoch)
-        writer.add_scalar("mae_log", mae_log, epoch)
-        writer.add_scalar("R2_log",r2_log,epoch)
-        writer.add_scalar("mae_real", mae_real, epoch)
-        writer.add_scalar("R2_real", r2_real,epoch)
+        writer.add_scalar("mae", mae, epoch)
+        writer.add_scalar("R2",r2,epoch)
+        writer.add_scalar("rmse", rmse, epoch)
+        if epochs_without_improvement >= patience:
+            print(f"Early stopping activated at epoch {epoch+1} (patience={patience})")
+            break
+
+    sync_gpu()
+    total_training_time = time.perf_counter() - start_training
+    print(f"Total training time: " f"{total_training_time / 60:.2f} minutes")  
+
+    end_datetime = datetime.now()
+    if torch.cuda.is_available():
+        gpu_name = torch.cuda.get_device_name(0)
+        gpu_memory_total = (
+            torch.cuda.get_device_properties(0).total_memory / 1024**3
+        )
+        gpu_memory_peak = (
+            torch.cuda.max_memory_allocated() / 1024**3
+        )
+    else:
+        gpu_name = "CPU"
+        gpu_memory_total = 0
+        gpu_memory_peak = 0
+
+    mean_epoch_time = (
+    total_training_time / epochs_completed
+    if epochs_completed > 0 else 0)
+    # File following the training information
+    info_file = results_dir / "training_info.txt"
+
+    with open(info_file, "a", encoding="utf-8") as f:
+        f.write("\n====================================\n")
+        f.write(f"Model: {MODEL_ID}\n")
+        f.write(f"Start: {start_datetime}\n")
+        f.write(f"End: {end_datetime}\n")
+        f.write(f"Duration: {total_training_time / 60:.2f} minutes\n")
+        f.write(f"Epochs completed: {epochs_completed}\n")
+        f.write(f"Average epoch time: {mean_epoch_time:.2f} seconds\n")
+        f.write(f"PyTorch version: {torch.__version__}\n")
+        f.write(f"CUDA version: {torch.version.cuda}\n")
+        f.write(f"Device: {gpu_name}\n")
+        f.write(f"GPU total memory: {gpu_memory_total:.2f} GB\n")
+        f.write(f"GPU peak memory used: {gpu_memory_peak:.2f} GB\n")
+        f.write(f"Batch size: {BATCH_SIZE}\n")
+        f.write(f"Seed: {SEED_INIT}\n")
+        f.write("====================================\n")
+
+    print(f"Training information saved to: {info_file}")
+
     writer.close()
     metrics_df:pd.DataFrame = pd.DataFrame(list_metrics)
     # Saving results in the created directory
@@ -436,7 +635,7 @@ def train_model(model:PopulationDensityModel,
     config_dir:Path = results_dir / f"config.yaml"
     with open(config_dir,"w") as file:
         yaml.dump(config["DL"],file)
-    
+
 if __name__=="__main__":
     print(f"\n\nModel type : {MODEL_ID}")
     print(f"Batch size : {BATCH_SIZE}")
@@ -494,12 +693,14 @@ if __name__=="__main__":
     
     set_seed(SEED_INIT)
     backbone:Backbone = load_model(BASE_MODEL_NAME)
-    model:PopulationDensityModel = PopulationDensityModel(backbone=backbone, n_features=train_dataset.features.shape[1],use_images=USE_IMAGES)
+    model:PopulationDensityModel = PopulationDensityModel(backbone=backbone, n_features=train_dataset.features.shape[1],
+                                                          use_images=USE_IMAGES,use_tabular=USE_TABULAR)
     model = model.to(DEVICE)
 
-    criterion:nn.Module = nn.MSELoss() # nn.L1Loss() or nn.HuberLoss()
+    criterion:nn.Module = nn.HuberLoss(delta=0.1) # nn.MSELoss() nn.L1Loss() or nn.HuberLoss()
 
     if MODE == "train":
+        """
         # Is there an existing model?
         model_path:Path = Path(config["DL"]["models"]) / MODEL_ID / "best.pt"
         if model_path.exists():
@@ -511,8 +712,9 @@ if __name__=="__main__":
                 print("New initiation for training")
             #state_dict:dict = torch.load(model_path, map_location=DEVICE)
             #print(state_dict.keys())
-
-        optimizer:torch.optim.Adam = torch.optim.Adam(model.parameters(), lr=1e-4, weight_decay=1e-4)
+        """
+        trainable_parameters = [parameter for parameter in model.parameters() if parameter.requires_grad]
+        optimizer:torch.optim.Adam = torch.optim.Adam(trainable_parameters, lr=1e-4, weight_decay=1e-4)
 
         train_model(model=model,train_loader=train_loader,
                         val_loader=val_loader,optimizer=optimizer,

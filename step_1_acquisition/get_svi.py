@@ -7,7 +7,7 @@ from typing import List, Tuple, Dict
 import json
 import random
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List
 
@@ -25,7 +25,7 @@ with open("config/svi_config.yaml", "r") as file:
 
 
 ################## Variables
-CRS = config["projection"]["crs"]
+CRS = config["projection_api"]["crs"]
 INPUT_PATH_IRIS:Path = Path(config["acquisition"]["svi"]["input_path_iris"])
 INPUT_PATH_UU:Path = Path(config["acquisition"]["svi"]["uu"]["input_path"])
 COLUMNS_OF_INTEREST_UU:List[str] = config["acquisition"]["svi"]["uu"]["columns_of_interest"] 
@@ -49,7 +49,7 @@ DOWNLOAD_SESSION.headers.update({"User-Agent": "SVI_acquisition"})
 # CRS
 def api_right_crs(geodata : gpd.GeoDataFrame)->gpd.GeoDataFrame:
     """Reprojects the geodataframe to the right CRS"""
-    print("Reprojection to API CRS done!")
+    #print("Reprojection to API CRS done!")
     return geodata.to_crs(CRS)
 
 # IRIS
@@ -86,23 +86,62 @@ def load_dico()-> pd.DataFrame:
     dataframe = dataframe.reset_index(drop=True)
     return dataframe
 
-def iris_filter(iris:gpd.GeoDataFrame, zone_of_interest:gpd.GeoDataFrame) -> gpd.GeoDataFrame:
-    """Selects only grouped iris included in the departments of the configuration file"""
-    # Same CRS
-    iris = iris.to_crs(CRS)
-    zone_of_interest = zone_of_interest.to_crs(CRS)
-    # Correcting geometries
-    invalid_iris:pd.Series = ~iris.geometry.is_valid
-    iris.loc[invalid_iris,"geometry"] =iris.loc[invalid_iris].buffer(0)
-    invalid_uu:pd.Series = ~zone_of_interest.geometry.is_valid
-    zone_of_interest.loc[invalid_uu,"geometry"] =zone_of_interest.loc[invalid_uu].buffer(0)
-    # Clip to zones of interest
-    iris_to_keep:gpd.GeoDataFrame = gpd.clip(iris, zone_of_interest, keep_geom_type=True) 
-    iris_to_keep = iris_to_keep[iris_to_keep.geometry.type == "Polygon"]
-    initial_ids:List[int] = iris_to_keep.index.tolist().copy()
-    #iris_to_keep.to_file("test_clip_iris_uu.gpkg", driver="GPKG")
+def iris_filter(iris: gpd.GeoDataFrame,zone_of_interest: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    # right crs
+    iris= iris.to_crs(CRS).copy()
+    zone_of_interest= zone_of_interest.to_crs(CRS).copy()
+
+    # Correcting invalid
+    invalid_iris = ~iris.geometry.is_valid
+    iris.loc[invalid_iris, "geometry"] = (iris.loc[invalid_iris].buffer(0))
+
+    invalid_uu = ~zone_of_interest.geometry.is_valid
+    zone_of_interest.loc[invalid_uu, "geometry"] = (
+        zone_of_interest.loc[invalid_uu].buffer(0))
+
+    iris["_iris_idx"] = range(len(iris))
+
+    # Intersection IRIS and urban units
+    intersections = gpd.overlay(
+        iris[["_iris_idx", "geometry"]],
+        zone_of_interest[["UU2020", "geometry"]],
+        how="intersection",
+        keep_geom_type=True)
+
+    # Interesction area
+    intersections["_area"] = intersections.geometry.area
+
+    # Assignments of UU2020 : biggest area 
+    assignments = (
+        intersections
+        .sort_values("_area", ascending=False)
+        .drop_duplicates(subset="_iris_idx")
+        [["_iris_idx", "UU2020"]]
+    )
+
+    # Conservation of IRIS with initial index
+    iris_final = iris.merge(
+        assignments,
+        on="_iris_idx",
+        how="inner"
+    )
+
+    iris_final = iris_final.drop(columns="_iris_idx")
+
+    iris_final = gpd.GeoDataFrame(
+        iris_final,
+        geometry="geometry",
+        crs=iris.crs
+    )
+
+    iris_final[["NE_ID", "UU2020"]].to_parquet("data/cleaned/iris_uu2020.parquet",index=False)
+    iris_final.to_parquet("data/cleaned/iris_uu2020_geo.parquet",index=False)
+    
     print("IRIS filtered correctly!")
-    return iris[iris.index.isin(initial_ids)].reset_index(drop=True)
+    print("Number of IRIS :", len(iris_final))
+    print("Number of urban units :", iris_final["UU2020"].nunique())
+
+    return iris_final.reset_index(drop=True)
 
 def translate_orange_codes_to_insee(geodata:gpd.GeoDataFrame, dico:pd.DataFrame)->list[str]:
     """Returns a list of departments"""
@@ -119,7 +158,7 @@ def correct_path(number : int) -> Path:
     """Creates a correct path"""
     if number == 96:
         value = "R94"
-        output_path:Path = Path(str(INPUT_PATH_ROADS).format(dep=value))
+        output_path:Path = Path(str(INPUT_PATH_ROADS_CORSE).format(dep=value))
     else :
         value = str(number).zfill(2)
         output_path:Path = Path(str(INPUT_PATH_ROADS).format(dep=value))
@@ -163,51 +202,98 @@ def get_function(url: str, **kwargs) -> requests.Response:
 
 def bbox_right_format(road:gpd.GeoDataFrame)-> str:
     """Returns the correct string for API requests"""
-    road_bounds = tuple(road.total_bounds)
-    if not road_bounds:
-        print("Invalid geometry")
-        return ""  
-    west, south, east, north = (
-        road_bounds[0],
-        road_bounds[1],
-        road_bounds[2],
-        road_bounds[3])
+    if road.empty:
+        raise ValueError("The road GeoDataFrame is empty.")
+
+    if road.crs is None:
+        raise ValueError("The road GeoDataFrame has no CRS.")
+
+    road_4326: gpd.GeoDataFrame = api_right_crs(road)
+
+    west, south, east, north = road_4326.total_bounds
+
     return f"{west},{south},{east},{north}"
 
-def select_best_image(road_features : List[Dict])->Dict:
-    """Select the most recent PANORAMAX image found for a road in a specific IRIS"""
-    if len(road_features)==1:
-        return road_features[0] 
-    roll_camera:List[float] = []
-    pitch_camera:List[float] = []
-    best_image:List[Dict] = []
-    last_year_acquisition:int = 0
-    #date_last_update:datetime = datetime(2000,1,1, 23, 33, 10,tzinfo=ZoneInfo('Asia/Kolkata')) 
-    for index in range(0,len(road_features)):
-        date_from_dict:datetime = datetime.fromisoformat(road_features[index]["properties"]["updated"])
-        if date_from_dict.year > last_year_acquisition:
-            last_year_acquisition = date_from_dict.year
-    for index in range(0,len(road_features)):
-        date_from_dict:datetime = datetime.fromisoformat(road_features[index]["properties"]["updated"])
-        if date_from_dict.year == last_year_acquisition:
-            best_image.append(road_features[index])
-        else :
-            continue
-    return random.sample(best_image, 1)[0] # Take the first element = recent image picked randomly
+def get_image_datetime(feature: Dict) -> datetime | None:
+    """Returns the actual image acquisition datetime in UTC"""
 
-def image_intersecting_with_buffer(road:gpd.GeoDataFrame, features:List[Dict])->List[Dict]:
-    """Returns list of images ids intersecting road buffer"""
-    list_dict:List[Dict] = []
-    for id in range(len(features)):
-        image_point:Point = Point(features[id]["geometry"]["coordinates"][0],
-                                  features[id]["geometry"]["coordinates"][1])
-        intersection:bool = road.contains(other=image_point, align=True).iloc[0]
-        #print("Intersection ok?", intersection)
-        if intersection:
-            list_dict.append(features[id])
-        else:
+    properties: Dict = feature.get("properties", {})
+
+    raw_datetime: str | None = (
+        properties.get("datetime")
+        or properties.get("datetimetz"))
+
+    if not raw_datetime:
+        return None
+
+    try:
+        image_datetime: datetime = datetime.fromisoformat(
+            raw_datetime.replace("Z", "+00:00")
+        )
+
+        # If the datetime has no timezone, assume UTC.
+        if image_datetime.tzinfo is None:
+            image_datetime = image_datetime.replace(tzinfo=timezone.utc)
+
+        return image_datetime.astimezone(timezone.utc)
+
+    except (ValueError, TypeError):
+        return None
+
+
+def select_best_image(road_features : List[Dict])->Dict | None:
+    """Selects the image with the most recent acquisition datetime"""
+    dated_features: List[tuple[datetime, Dict]] = []
+
+    for feature in road_features:
+        image_datetime: datetime | None = get_image_datetime(feature)
+
+        if image_datetime is not None:
+            dated_features.append((image_datetime, feature))
+
+    if not dated_features:
+        return None
+
+    latest_datetime: datetime = max(
+        item[0] for item in dated_features)
+
+    latest_features: List[Dict] = [
+        feature
+        for image_datetime, feature in dated_features
+        if image_datetime == latest_datetime]
+
+    # Random selection if several images have exactly the same datetime
+    return random.choice(latest_features)
+
+def image_intersecting_with_buffer(road: gpd.GeoDataFrame, features: List[Dict]) -> List[Dict]:
+    """Returns images whose geographic points intersect the road buffer."""
+
+    if road.empty:
+        return []
+
+    if road.crs is None:
+        raise ValueError("The road GeoDataFrame has no CRS.")
+
+    # Panoramax coordinates are expressed in EPSG:4326.
+    road_4326: gpd.GeoDataFrame = api_right_crs(road)
+
+    road_geometry = road_4326.geometry.iloc[0]
+
+    intersecting_features: List[Dict] = []
+
+    for feature in features:
+        geometry: Dict = feature.get("geometry", {})
+        if geometry.get("type") != "Point":
             continue
-    return list_dict
+        coordinates: List[float] = geometry.get("coordinates", [])
+        if len(coordinates) < 2:
+            continue
+        longitude: float = coordinates[0]
+        latitude: float = coordinates[1]
+        image_point: Point = Point(longitude, latitude)
+        if road_geometry.intersects(image_point):
+            intersecting_features.append(feature)
+    return intersecting_features
 
 def road_contains_svi(road:gpd.GeoDataFrame, limit:float) -> bool:
     """Returns True if the road contains a least 1 image, False in the other case"""
@@ -286,9 +372,8 @@ def roads_with_svi(grouped_iris : gpd.GeoDataFrame,
             weights:pd.Series|None= weight_roads(roads_per_iris)
             if (images_still_to_find*max(weights)/sum(weights))>1:
                 weights = None
-            if images_still_to_find >= len(roads_per_iris):
-                break
-            selected_roads : gpd.GeoDataFrame = roads_per_iris.sample(n=images_still_to_find, 
+            n_to_sample: int = min(images_still_to_find, len(roads_per_iris))
+            selected_roads : gpd.GeoDataFrame = roads_per_iris.sample(n=n_to_sample, 
                                                                     weights=weights,
                                                                     replace=False,
                                                                     random_state=config['API']['random_seed'])
@@ -332,9 +417,34 @@ def iris_enough_images(features_per_iris: List[List[Dict]])-> List[List[Dict]]:
     print("IRIS without enough images are excluded")
     return list(filter(lambda x: x not in list_exclude, features_per_iris))
 
+def load_downloaded_image_ids(output_dir: Path) -> set[str]:
+    """Loads IDs of images successfully downloaded in previous runs"""
+
+    manifest_path: Path = output_dir / "downloaded_image_ids.json"
+
+    if not manifest_path.exists():
+        return set()
+
+    with open(manifest_path, "r") as file:
+        image_ids: List[str] = json.load(file)
+
+    return set(image_ids)
+
+def save_downloaded_image_ids(
+    output_dir: Path,
+    image_ids: set[str]) -> None:
+    """Saves IDs of successfully downloaded images."""
+
+    manifest_path: Path = output_dir / "downloaded_image_ids.json"
+
+    with open(manifest_path, "w") as file:
+        json.dump(sorted(image_ids), file, indent=4)
+
 def search_images(roads:List[gpd.GeoDataFrame], limit:float) -> List[List[Dict]]:
     """Searchs images for a specific road"""
     final_features:List[List[Dict]] = []
+    output_dir: Path = Path(config["API"]["output_dir"])
+    selected_image_ids: set[str] = load_downloaded_image_ids(output_dir)
     iris_id:str = ""
     same_list:bool = False
     for index in range(0,len(roads)):
@@ -359,11 +469,38 @@ def search_images(roads:List[gpd.GeoDataFrame], limit:float) -> List[List[Dict]]
             resp = get_function(url=url, params=params)
             data = resp.json()
             features:List[Dict] = data.get("features", [])
+            print("HTTP status:", resp.status_code)
+            print("Images returned by API:", len(features))
+            if features:
+                print("First image ID:", features[0].get("id"))
+                print("First image properties:", features[0].get("properties", {}))
+                print("First image geometry:", features[0].get("geometry"))
             features_intersecting_buffer:List[Dict] = image_intersecting_with_buffer(road, features)
+            print("Images intersecting road:", len(features_intersecting_buffer))
+            print("Road CRS:", road.crs)
+            print("Road bounds:", road.total_bounds)
             #print("Length features", len(features))
             #print("Features", features)
-            feature_of_interest:Dict = select_best_image(features_intersecting_buffer)
+            # Exclude images already selected or downloaded.
+            available_features: List[Dict] = [
+                feature
+                for feature in features_intersecting_buffer
+                if str(feature.get("id")) not in selected_image_ids]
+            print("Images available after ID filtering:", len(available_features))
+            dated_features = [
+                feature for feature in available_features
+                if get_image_datetime(feature) is not None
+            ]
+            print("Images with valid datetime:", len(dated_features))
+            if not available_features:
+                continue
+            feature_of_interest:Dict | None = select_best_image(available_features)
             #print("Feature of interest", feature_of_interest)
+            if feature_of_interest is None:
+                continue
+            image_id: str = str(feature_of_interest["id"])
+            # Prevent the same image from being selected again
+            selected_image_ids.add(image_id)
             # Adding initial_index and nb_iris to dict
             feature_of_interest["initial_index"] = str(road["initial_index"].iloc[0])
             feature_of_interest["id_iris"] = str(road["nb_iris"].iloc[0]) 
@@ -395,10 +532,15 @@ def image_downloader(list_images:List[List[Dict]])->None:
     base_img_dir:str = f"{config['API']['output_dir']}"
     base_img_path:Path = Path(base_img_dir)
     base_img_path.mkdir(parents=True, exist_ok=True)
+    downloaded_image_ids: set[str] = load_downloaded_image_ids(base_img_path)
     base_url:str = f"{config['API']['api_base_url']}/pictures/"
     for id_lev_0 in range(0,len(list_images)):
         for id_lev_1 in range(0,len(list_images[id_lev_0])):
             complete_url:str = base_url + f"{list_images[id_lev_0][id_lev_1]['id']}/" + f"{config['API']['image_quality']}.jpg"
+            image_id: str = str(list_images[id_lev_0][id_lev_1]["id"])
+            if image_id in downloaded_image_ids:
+                print(f"Image {image_id} already downloaded. Skipping.")
+                continue
             img_path:str = base_img_dir + f"/iris_{list_images[id_lev_0][id_lev_1]['id_iris']}/" + f"{id_lev_1}.jpg"
             Path(img_path).parent.mkdir(parents=True, exist_ok=True)
             success:bool = False
@@ -411,20 +553,25 @@ def image_downloader(list_images:List[List[Dict]])->None:
                     if respo.status_code != 200:
                          print(f"[HTTP {respo.status_code}]")
                          continue
-                    success = True
+                    
                     with open(img_path, "wb") as f:
                         for chunk in respo.iter_content(chunk_size=16_384):
                             f.write(chunk)
                             print(f"Image:{id_lev_1} correctly downloaded!")
+                    success = True
                     time.sleep(config["API"]["api_delay_between_dl"])
                     break
+                    
                 except requests.exceptions.RequestException as exc:
                     print(f"Retry {attempt+1} : {exc}")
                     time.sleep(config["API"]["api_retry_delay_seconds"])
                     continue
+            
             if not success:
                 print(f"Failed download : {complete_url}")
                 continue
+            downloaded_image_ids.add(image_id)
+            save_downloaded_image_ids(base_img_path, downloaded_image_ids)
         continue
 
 
@@ -433,12 +580,16 @@ if __name__=="__main__":
     dico:pd.DataFrame = load_dico()
     zone_interest:gpd.GeoDataFrame = load_urban_unity_of_interest()
     iris_filtered:gpd.GeoDataFrame = iris_filter(iris, zone_interest)
+    
     iris_filtered = api_right_crs(iris_filtered).copy()
     #iris_filtered=iris_filtered.iloc[:3,]
     dep_of_interest:List[str] = translate_orange_codes_to_insee(iris_filtered,dico)
+    dep_of_interest = list(set(dep_of_interest)) # Takes unique values
+    dep_of_interest_int : List[int] = [int(dep) if dep.isdigit() else 96 for dep in dep_of_interest] 
+    dep_of_interest_int.sort()
     # write new dep in yaml
-    for n in config['DEPARTMENT']:
-        if int(n) < 1 or int(n) > 96 : 
+    for n in dep_of_interest_int:
+        if n < 1 or n > 96 : 
             raise ValueError("You should select a correct french department number between [1,96]")
         roads:gpd.GeoDataFrame = load_roads(path=correct_path(number=n))
         roads_with_buffer:gpd.GeoDataFrame = roads_buffer(distance=config['INPUT_PATHS']['roads']['buffer'],geodata=roads)
@@ -446,7 +597,5 @@ if __name__=="__main__":
         available_roads_per_iris:List[gpd.GeoDataFrame] = roads_with_svi(iris_filtered,roads_with_buffer)
         available_images_per_iris:List[List[Dict]] = search_images(roads=available_roads_per_iris,limit=config['API']['api_search_factor'])
         image_downloader(available_images_per_iris)
-        
     
-            
         

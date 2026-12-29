@@ -19,7 +19,7 @@ IRIS_PATH = Path(config["preprocessing"]["iris"]["output_path"])
 DICT_PATH = Path(config["preprocessing"]["orange"]["dict"]["input_path"])
 COLUMNS_OF_INTEREST_DICT = config["preprocessing"]["orange"]["dict"]["columns_of_interest"]
 SHEET_NAME_DICT = config["preprocessing"]["orange"]["dict"]["sheet_name"]
-VISITORS:bool = config["preprocessing"]["orange"]["visitors"]
+KEEP_DOMESTIC_NUMBERS_ONLY:bool = config["preprocessing"]["orange"]["keep_domestic_numbers_only"]
 CRS = config["projection"]["crs"]
 PERIODS : list[int] = config["preprocessing"]["orange"]["hour"]["periods"]
 

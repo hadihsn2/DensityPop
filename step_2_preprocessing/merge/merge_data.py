@@ -15,20 +15,39 @@ CRS = config["projection"]["crs"]
 INPUT_PATHS = config["preprocessing"]["merge"]["input_paths"]
 OUTPUT_PATH_GEO = Path(config["preprocessing"]["merge"]["output_path_geo"])
 OUTPUT_PATH_ML = Path(config["preprocessing"]["merge"]["output_path_ml"])
+COLUMNS_TO_KM2: List[str] = config["preprocessing"]["merge"].get("columns_to_km2", [])
 
 def load_data(path: Path) -> pd.DataFrame:
     """Load a cleaned dataset with features parquet"""
     if not path.exists():
         raise FileNotFoundError(f"{path.name} not found at {path}")
     print(f"Loading {path.name}...")
-    return pd.read_parquet(path)
+    df =  pd.read_parquet(path)
+    for col in ["zone_id", "dep"]:
+        if col in df.columns:
+            df[col] = df[col].astype("string")
+    return df
 
 def load_iris(path:Path)-> gpd.GeoDataFrame:
     """Loads IRIS with geometries"""
     if not path.exists():
         raise FileNotFoundError(f"{path.name} not found at {path}")
     print(f"Loading {path.name}...")
-    return gpd.read_parquet(path)
+    gdf = gpd.read_file(path)
+    for col in ["zone_id", "dep"]:
+        if col in gdf.columns:
+            gdf[col] = gdf[col].astype("string")
+    return gdf
+
+def convert_to_km2(gdf: gpd.GeoDataFrame, columns: list[str]) -> gpd.GeoDataFrame:
+    """Convert specified columns from per m2 to per km2"""
+    for col in columns:
+        if col in gdf.columns:
+            gdf[col] = gdf[col] * 1_000_000
+            print(f"Converted {col} to per km2")
+        else:
+            print(f"Warning: {col} not found in GeoDataFrame")
+    return gdf
 
 def merge_data_with_iris(
         dfs: list[pd.DataFrame],
@@ -43,7 +62,6 @@ def merge_data_with_iris(
         if "zone_id" not in df.columns:
             print(f"[{name}] Warning: no 'zone_id' column found, skipping")
             continue
-
         # Drop columns already present in result to avoid duplicates
         duplicate_cols = [
             c for c in df.columns
@@ -92,5 +110,7 @@ if __name__=="__main__":
 
     merged = merge_data_with_iris(data_list, iris, names)
 
+    merged = convert_to_km2(merged, COLUMNS_TO_KM2)
+    
     export_data(merged)
 
